@@ -20,7 +20,7 @@ public final class Tournament {
 
     /** Un match de l'arbre. {@code b} vide au premier tour = {@code a} est exempté. */
     public static final class Match {
-        private UUID a, b, winner;
+        private UUID a, b, winner, starts;
         private int winsA, winsB, draws;
 
         public UUID a() { return a; }
@@ -28,12 +28,14 @@ public final class Tournament {
         public UUID winner() { return winner; }
         public int winsA() { return winsA; }
         public int winsB() { return winsB; }
+        /** Perdant de la dernière manche : il commence la suivante. {@code null} = tirage au sort. */
+        public UUID starts() { return starts; }
         public boolean has(UUID p) { return p.equals(a) || p.equals(b); }
         public UUID opponent(UUID p) { return p.equals(a) ? b : a; }
         /** Les deux joueurs sont connus et le match n'est pas fini. */
         public boolean playable() { return a != null && b != null && winner == null; }
 
-        private void clear() { winner = null; winsA = winsB = draws = 0; }
+        private void clear() { winner = starts = null; winsA = winsB = draws = 0; }
     }
 
     private final String name;
@@ -124,6 +126,7 @@ public final class Tournament {
             return;
         }
         m.draws = 0;
+        m.starts = m.opponent(winner);
         int wins = winner.equals(m.a) ? ++m.winsA : ++m.winsB;
         if (wins > rules.bestOf() / 2) setWinner(m, winner);
     }
@@ -180,6 +183,7 @@ public final class Tournament {
                 if (m.a != null) e.addProperty("a", m.a.toString());
                 if (m.b != null) e.addProperty("b", m.b.toString());
                 if (m.winner != null) e.addProperty("winner", m.winner.toString());
+                if (m.starts != null) e.addProperty("starts", m.starts.toString());
                 e.addProperty("wins_a", m.winsA);
                 e.addProperty("wins_b", m.winsB);
                 e.addProperty("draws", m.draws);
@@ -216,6 +220,7 @@ public final class Tournament {
                 m.a = id(j, "a");
                 m.b = id(j, "b");
                 m.winner = id(j, "winner");
+                m.starts = id(j, "starts");
                 m.winsA = j.get("wins_a").getAsInt();
                 m.winsB = j.get("wins_b").getAsInt();
                 m.draws = j.get("draws").getAsInt();

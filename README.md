@@ -36,7 +36,7 @@ Appuie sur **Tab** : chaque commande propose la suite. Presque tout se fait auss
 | `/academie argent donner\|retirer dortoir <couleur> <montant>` | La même somme pour chaque membre |
 | `/academie carte donner joueur <joueur> <nombre> <carte>` | Carte par son nom exact ou son numéro |
 | `/academie carte donner dortoir <couleur> <nombre> <carte>` | La même carte pour chaque membre |
-| `/academie booster donner joueur\|dortoir <cible> <nombre> <extension>` | Boosters, remis dès que YGOCraft le permettra |
+| `/academie booster donner joueur\|dortoir <cible> <nombre> <extension>` | Boosters scellés, parmi ceux débloqués sur le serveur |
 | `/academie points donner\|retirer joueur <joueur> <points>` | Points de dortoir, comptés pour son dortoir |
 | `/academie points donner\|retirer dortoir <couleur> <points>` | Points pour le dortoir lui-même, une seule fois |
 | `/academie points fixer joueur\|dortoir <cible> <points> [période]` | Fixe un score (total par défaut) |
@@ -52,7 +52,7 @@ Appuie sur **Tab** : chaque commande propose la suite. Presque tout se fait auss
 | `/academie tournoi annuler confirmer` | Supprime le tournoi, sans récompense |
 | `/academie recharger` | Relit `config/ygoacademy.json` |
 
-Un joueur absent reçoit son argent et ses cartes à sa prochaine connexion. Un retrait d'argent s'arrête à 0.
+Un joueur absent reçoit son argent, ses cartes et ses boosters à sa prochaine connexion. Un retrait d'argent s'arrête à 0.
 
 ## Tournois
 
@@ -61,13 +61,13 @@ Un joueur absent reçoit son argent et ses cartes à sa prochaine connexion. Un 
 2. Les joueurs s'inscrivent, puis l'opérateur clique sur **Lancer**.
    Si un lieu est défini, les inscrits y sont téléportés. Éliminé, ou à la fin, chacun reçoit un lien pour revenir où il était ;
    rien n'est forcé, et on peut repartir plus tôt avec `/academie tournoi retour`.
-3. Chaque joueur voit son adversaire et le défie en duel normalement (Table ou Duel Disk). Les decks sont revérifiés au début du
-   duel et le résultat entre tout seul dans l'arbre. Deck non conforme : le duel ne compte pas.
+3. Dès que les deux joueurs d'un match sont connectés et libres, leur duel démarre tout seul après 15 secondes, avec leur deck actif
+   et les LP du tournoi. Le résultat entre tout seul dans l'arbre ; en 3 manches, le perdant commence la suivante.
+   Deck non conforme : les deux joueurs voient pourquoi et le duel attend. Un duel lancé à la main ne compte pas.
 4. Match nul : à rejouer, puis tirage au sort après deux nuls de suite. Joueur attendu mais absent : forfait après 5 minutes.
 5. À la fin, les récompenses partent toutes seules.
 
-Banlist, au choix : celle du **serveur**, une **personnalisée** (cartes interdites, limitées à 1 ou à 2), ou **les deux**. Tant que
-YGOCraft n'a pas livré le besoin B7, celle du serveur s'ajoute toujours.
+Banlist, au choix : celle du **serveur**, une **personnalisée** (cartes interdites, limitées à 1 ou à 2), ou **les deux**.
 
 Dans les champs de cartes, on peut taper un nom ou coller plusieurs numéros.
 
@@ -79,9 +79,6 @@ Dans les champs de cartes, on peut taper un nom ou coller plusieurs numéros.
 | `teleportation_delai_secondes` | `30` |
 | `hologramme_joueurs_par_dortoir` | `5` |
 | `tournoi_absence_minutes` (avant forfait) | `5` |
+| `tournoi_delai_duel_secondes` (avant chaque duel de tournoi) | `15` |
 
 Sauvegarde : `<monde>/ygoacademy/academy.json`.
-
-## À venir
-
-Remise des boosters, duels de tournoi lancés tout seuls et LP de départ : voir `docs/BESOINS_YGOCRAFT.md`.

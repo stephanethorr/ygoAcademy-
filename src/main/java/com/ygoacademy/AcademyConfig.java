@@ -21,6 +21,8 @@ public final class AcademyConfig {
     public int hologramme_joueurs_par_dortoir = 5;
     /** Joueur attendu mais déconnecté : forfait après ce délai. */
     public int tournoi_absence_minutes = 5;
+    /** Temps pour se préparer avant chaque duel de tournoi. */
+    public int tournoi_delai_duel_secondes = 15;
 
     public static AcademyConfig get() { return current; }
     public ZoneId zone() { return ZoneId.of(fuseau_horaire); }
@@ -35,6 +37,7 @@ public final class AcademyConfig {
             read.teleportation_delai_secondes = Math.max(0, read.teleportation_delai_secondes);
             read.hologramme_joueurs_par_dortoir = Math.clamp(read.hologramme_joueurs_par_dortoir, 0, 20);
             read.tournoi_absence_minutes = Math.max(1, read.tournoi_absence_minutes);
+            read.tournoi_delai_duel_secondes = Math.max(0, read.tournoi_delai_duel_secondes);
             current = read;
             return true;
         } catch (IOException | RuntimeException e) {

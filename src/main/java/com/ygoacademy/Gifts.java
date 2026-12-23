@@ -1,7 +1,7 @@
 package com.ygoacademy;
 
 import com.ygoacademy.logic.Gift;
-import com.ygocraft.engine.card.CardData;
+import com.ygocraft.core.booster.BoosterDefinition;
 import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.network.chat.Component;
@@ -10,9 +10,11 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
-/** Argent et cartes : chaque don passe par la file sauvegardée, puis part dès que le profil YGOCraft du joueur est chargé. */
+/** Argent, cartes et boosters : chaque don passe par la file sauvegardée, puis part dès que le profil YGOCraft du joueur est chargé. */
 public final class Gifts {
     private Gifts() {}
 
@@ -26,7 +28,6 @@ public final class Gifts {
         deliver(server);
     }
 
-    // shortcut: un crash dans les secondes qui suivent un don peut le perdre ou le doubler ; passer à YgoApi.grantOnce (besoin B4)
     private static void deliver(MinecraftServer server) {
         List<Gift> queue = AcademyStore.state().gifts;
         if (queue.isEmpty()) return;
@@ -38,29 +39,38 @@ public final class Gifts {
         if (queue.removeAll(done)) AcademyStore.changed();
     }
 
-    /** @return false si le don doit rester en attente (profil pas encore chargé, carte absente du serveur) */
+    /**
+     * YGOCraft retient le numéro du don : jamais remis deux fois, même après un crash.
+     * @return false si le don doit rester en attente (profil pas encore chargé, carte ou booster absent ou verrouillé)
+     */
     private static boolean give(ServerPlayer player, Gift g) {
         YgoApi api = YgoApi.get();
         UUID id = player.getUUID();
         var profile = api.onlineProfile(id).orElse(null);
         if (profile == null) return false;
-        switch (g.kind()) {
-            case MONEY -> {
-                long before = profile.wallet();
-                api.addCurrency(id, Math.max(g.amount(), -before), "ygoacademy");        // un retrait s'arrête à 0
-                long delta = profile.wallet() - before;                                   // plafond de YGOCraft compris
-                player.sendSystemMessage(Component.translatable(g.amount() >= 0 ? "ygoacademy.gift.money" : "ygoacademy.gift.money_taken",
-                        Math.abs(delta)));
-            }
-            case CARD -> {
-                CardData card = api.cards().find(Long.parseLong(g.ref())).orElse(null);
-                if (card == null) return false;
-                api.grantCards(id, Long.parseLong(g.ref()), (int) g.amount(), "ygoacademy");
-                player.sendSystemMessage(Component.translatable("ygoacademy.gift.card", g.amount(), card.name()));
-            }
-            case BOOSTER -> { return false; }          // shortcut: YGOCraft ne sait pas encore donner un booster, le don attend (besoin B3)
-        }
+        int count = g.kind() == Gift.Kind.MONEY ? 0 : (int) g.amount();
+        var booster = g.kind() == Gift.Kind.BOOSTER ? booster(g.ref()).orElse(null) : null;
+        if (g.kind() == Gift.Kind.BOOSTER && booster == null) return false;
+        long before = profile.wallet();
+        var result = api.grantOnce(id, g.id().toString(), g.kind() == Gift.Kind.MONEY ? g.amount() : 0,
+                g.kind() == Gift.Kind.CARD ? Map.of(Long.parseLong(g.ref()), count) : Map.of(),
+                booster == null ? Map.of() : Map.of(booster.id(), count), "ygoacademy");
+        if (result == YgoApi.GrantResult.ALREADY_APPLIED) return true;
+        if (result != YgoApi.GrantResult.APPLIED) return false;
+        player.sendSystemMessage(switch (g.kind()) {
+            case MONEY -> Component.translatable(g.amount() >= 0 ? "ygoacademy.gift.money" : "ygoacademy.gift.money_taken",
+                    Math.abs(profile.wallet() - before));                                 // 0 et plafond de YGOCraft compris
+            case CARD -> Component.translatable("ygoacademy.gift.card", count, AcademyNet.cardName(Long.parseLong(g.ref())));
+            case BOOSTER -> Component.translatable("ygoacademy.gift.booster", count, booster.name());
+        });
         AcademyMod.LOG.info("Gift {} to {}: {} {} {}", g.id(), player.getScoreboardName(), g.kind(), g.amount(), g.ref());
         return true;
+    }
+
+    /** Booster que l'on peut donner, par son identifiant ou par le code de son extension (« LOB », anciennes sauvegardes comprises). */
+    static Optional<BoosterDefinition> booster(String ref) {
+        List<BoosterDefinition> all = YgoApi.get().giveableBoosters();
+        return all.stream().filter(d -> d.id().equals(ref)).findFirst()
+                .or(() -> all.stream().filter(d -> d.sets().size() == 1 && d.sets().getFirst().equalsIgnoreCase(ref)).findFirst());
     }
 }

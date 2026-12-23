@@ -2,7 +2,7 @@ package com.ygoacademy;
 
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Place;
-import com.ygocraft.mod.api.YgoEvents;
+import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -13,7 +13,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -23,13 +22,9 @@ public final class Dorms {
     private Dorms() {}
 
     private static final Map<UUID, Long> lastTeleport = new HashMap<>();
-    // shortcut: en 2 contre 2, l'événement ne cite qu'un joueur par équipe ; passer à YgoApi.isDueling quand il existe (besoin B2)
-    private static final Map<String, List<UUID>> duels = new HashMap<>();
 
     static void init() {
-        YgoEvents.DUEL_STARTED.register((duel, a, b) -> duels.put(duel, List.of(a, b)));
-        YgoEvents.DUEL_ENDED.register((duel, winner, reason) -> duels.remove(duel));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> { duels.clear(); lastTeleport.clear(); });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> lastTeleport.clear());
     }
 
     public static Place placeOf(ServerPlayer p) {
@@ -41,7 +36,7 @@ public final class Dorms {
         return server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(place.dimension())));
     }
 
-    static boolean dueling(UUID player) { return duels.values().stream().anyMatch(d -> d.contains(player)); }
+    static boolean dueling(UUID player) { return YgoApi.get().isDueling(player); }
 
     static void teleport(ServerPlayer player, ServerLevel level, Place place) {
         player.teleportTo(level, place.x(), place.y(), place.z(), Set.of(), place.yaw(), place.pitch(), true);

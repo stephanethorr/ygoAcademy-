@@ -15,7 +15,6 @@ import com.ygoacademy.logic.Gift;
 import com.ygoacademy.logic.Period;
 import com.ygoacademy.logic.Points;
 import com.ygoacademy.logic.Roster;
-import com.ygocraft.core.catalog.CardSetInfo;
 import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
@@ -176,17 +175,17 @@ public final class AcademyCommands {
                 .then(argument("extension", StringArgumentType.greedyString())
                         .suggests((ctx, b) -> {
                             String typed = b.getRemainingLowerCase();
-                            for (CardSetInfo set : YgoApi.get().cards().sets())
-                                if ((set.code() + " " + set.name()).toLowerCase(Locale.ROOT).contains(typed)) b.suggest(set.code(), Component.literal(set.name()));
+                            for (var d : YgoApi.get().giveableBoosters())
+                                if ((d.id() + " " + d.name()).toLowerCase(Locale.ROOT).contains(typed)) b.suggest(d.id(), Component.literal(d.name()));
                             return b.buildFuture();
                         })
                         .executes(ctx -> run(ctx, c -> {
                             Target t = reader.read(c);
                             int count = IntegerArgumentType.getInteger(c, "nombre");
-                            var set = YgoApi.get().cards().set(StringArgumentType.getString(c, "extension").strip()).orElse(null);
-                            if (set == null) throw error("error.unknown_set");
-                            Gifts.send(c.getSource().getServer(), t.players().stream().map(u -> Gift.booster(u, set.code(), count)).toList());
-                            return sent("gift.booster_sent", count + " × " + set.name(), t);
+                            var booster = Gifts.booster(StringArgumentType.getString(c, "extension").strip()).orElse(null);
+                            if (booster == null) throw error("error.unknown_set");
+                            Gifts.send(c.getSource().getServer(), t.players().stream().map(u -> Gift.booster(u, booster.id(), count)).toList());
+                            return sent("gift.booster_sent", count + " × " + booster.name(), t);
                         })))));
     }
 

@@ -99,6 +99,7 @@ final class TournamentCommands {
                         .then(literal("confirmer").executes(ctx -> run(ctx, c -> {
                             Component done = tr("tournament.cancelled", tournament().name());
                             AcademyStore.state().tournament = null;
+                            Tournaments.stopDuels();
                             AcademyStore.changed();
                             c.getSource().getServer().getPlayerList().getPlayers().forEach(Arena::offerReturn);
                             return done;
@@ -152,7 +153,7 @@ final class TournamentCommands {
             var cards = YgoApi.get().cards();
             for (Reward r : t.rewards()) {
                 if (r.kind() == Reward.Kind.CARD) cards.find(Long.parseLong(r.ref())).orElseThrow();
-                if (r.kind() == Reward.Kind.BOOSTER) cards.set(r.ref()).orElseThrow();
+                if (r.kind() == Reward.Kind.BOOSTER) Gifts.booster(r.ref()).orElseThrow();
             }
             AcademyStore.state().tournament = t;
         } catch (RuntimeException e) {

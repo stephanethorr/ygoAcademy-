@@ -9,7 +9,7 @@ import com.ygoacademy.logic.Points;
 import com.ygoacademy.logic.Reward;
 import com.ygoacademy.logic.Rules;
 import com.ygoacademy.logic.Tournament;
-import com.ygocraft.core.catalog.CardSetInfo;
+import com.ygocraft.core.booster.BoosterDefinition;
 import com.ygocraft.engine.card.CardData;
 import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -193,20 +193,20 @@ public final class AcademyNet {
 
     static String cardName(long id) { return YgoApi.get().cards().find(id).map(CardData::name).orElse(Long.toString(id)); }
 
-    /** Nom de la carte ou de l'extension de cette récompense, vide pour l'argent et les points. */
+    /** Nom de la carte ou du booster de cette récompense, vide pour l'argent et les points. */
     static String label(Reward r) {
         return switch (r.kind()) {
             case MONEY, POINTS -> "";
             case CARD -> cardName(Long.parseLong(r.ref()));
-            case BOOSTER -> YgoApi.get().cards().set(r.ref()).map(CardSetInfo::name).orElse(r.ref());
+            case BOOSTER -> Gifts.booster(r.ref()).map(BoosterDefinition::name).orElse(r.ref());
         };
     }
 
     private static JsonObject sets() {
         JsonArray list = new JsonArray();
-        YgoApi.get().cards().sets().stream().sorted(Comparator.comparing(CardSetInfo::name)).forEach(set -> {
+        YgoApi.get().giveableBoosters().stream().sorted(Comparator.comparing(BoosterDefinition::name)).forEach(set -> {
             JsonObject e = new JsonObject();
-            e.addProperty("code", set.code());
+            e.addProperty("code", set.id());
             e.addProperty("name", set.name());
             list.add(e);
         });

@@ -1,20 +1,34 @@
 package com.ygoacademy.gametest;
 
+import com.mojang.authlib.GameProfile;
+import com.ygoacademy.AcademyConfig;
 import com.ygoacademy.AcademyStore;
 import com.ygoacademy.client.AcademyScreen;
 import com.ygoacademy.client.TournamentEditor;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Period;
+import com.ygoacademy.logic.Reward;
+import com.ygoacademy.logic.Rules;
 import com.ygoacademy.logic.Tournament;
 import com.ygocraft.core.deck.Deck;
+import com.ygocraft.core.deck.DeckProblem;
+import com.ygocraft.engine.card.CardData;
 import com.ygocraft.engine.card.MonsterFrame;
 import com.ygocraft.mod.api.YgoApi;
-import com.ygocraft.mod.api.YgoEvents;
+import com.ygocraft.mod.duel.DuelManager;
+import com.ygocraft.core.duel.DuelSession;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
-import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -33,14 +47,16 @@ final class TournamentSteps {
 
     private static UUID fake(int i) { return new UUID(8, i); }
     private static Tournament current() { return AcademyStore.state().tournament; }
-    private static long vanilla, fusion, other;
+    private static long fusion, other;
+    private static List<Long> vanillas;
 
     static void run(ClientGameTestContext ctx, TestSingleplayerContext world) {
         world.getServer().runOnServer(s -> {
-            var vanillas = YgoApi.get().cards().all().stream().filter(c -> c.isMonster() && !c.needsScript() && c.monster().frame() == MonsterFrame.NORMAL
-                    && c.id() != 89631139 && c.monster().atk() <= 3000).limit(2).toList();
-            vanilla = vanillas.get(0).id();
-            other = vanillas.get(1).id();
+            UUID me = player(s).getUUID();
+            var normal = YgoApi.get().cards().all().stream().filter(c -> c.isMonster() && !c.needsScript() && c.monster().frame() == MonsterFrame.NORMAL
+                    && c.id() != 89631139 && c.monster().atk() <= 3000 && codes(me, c.id(), false).isEmpty()).map(CardData::id).limit(15).toList();
+            vanillas = normal.subList(1, 15);
+            other = normal.getFirst();
             fusion = YgoApi.get().cards().all().stream().filter(c -> c.isMonster() && c.monster().frame() == MonsterFrame.FUSION).findFirst().orElseThrow().id();
             check(AcademyClientTest.run(s, false, "tournoi"), "écran du tournoi");
         });
@@ -57,6 +73,96 @@ final class TournamentSteps {
         ctx.waitTicks(25);
         shots(ctx, "fini");
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        realDuels(ctx, world);
+    }
+
+    /** Deux joueurs connectés, deux manches gagnées : tout est lancé et enregistré sans qu'ils se défient. */
+    private static void realDuels(ClientGameTestContext ctx, TestSingleplayerContext world) {
+        UUID rival = new UUID(9, 9);
+        var server = world.getServer();
+        server.runOnServer(s -> {
+            AcademyConfig.get().tournoi_delai_duel_secondes = 1;
+            var profile = new GameProfile(rival, "Rival");
+            var cookie = CommonListenerCookie.createInitial(profile, false);
+            // répond aux contrôles de présence, sinon le serveur le déconnecte
+            var link = new Connection(PacketFlow.SERVERBOUND) {
+                @Override public void send(Packet<?> packet, io.netty.channel.ChannelFutureListener listener, boolean flush) {
+                    if (packet instanceof ClientboundKeepAlivePacket k && getPacketListener() instanceof ServerGamePacketListenerImpl l)
+                        l.handleKeepAlive(new ServerboundKeepAlivePacket(k.getId()));
+                }
+            };
+            new io.netty.channel.embedded.EmbeddedChannel(link);
+            s.getPlayerList().placeNewPlayer(link, new ServerPlayer(s, player(s).level(), profile, cookie.clientInformation()), cookie);
+        });
+        server.waitFor(s -> YgoApi.get().onlineProfile(rival).isPresent(), 400);
+        server.runOnServer(s -> {
+            UUID me = player(s).getUUID();
+            check(!me.equals(rival), "le vrai client reste le premier joueur");
+            // carte limitée par le serveur, en 3 exemplaires : seule la banlist personnalisée la permet
+            long limited = YgoApi.get().cards().all().stream().filter(c -> c.isMonster() && !c.isExtraDeck()).map(CardData::id).filter(id ->
+                    codes(me, id, true).isEmpty() && !codes(me, id, false).isEmpty()).findFirst().orElseThrow(() -> new AssertionError("aucune carte limitée"));
+            List<Long> main = new java.util.ArrayList<>(main(37));
+            main.addAll(Collections.nCopies(3, limited));
+            deck(me, main, List.of());
+            deck(rival, main(40), List.of());
+            for (var mode : Rules.Banlist.values()) {
+                var rules = new Rules(java.util.Set.of(), Rules.Range.ANY, Rules.Range.ANY, Rules.Range.ANY, Rules.Range.ANY, java.util.Map.of(), 4321, 3, mode);
+                var draft = new Tournament("Finale", rules, List.of(Reward.fromJson(com.google.gson.JsonParser.parseString(
+                        "{place:1,dorm:false,kind:BOOSTER,amount:2,ref:'ygocraft:lob_classic'}").getAsJsonObject()))).toJson();
+                if (mode != Rules.Banlist.SERVER && current().name().equals("Finale")) check(AcademyClientTest.run(s, true, "tournoi annuler confirmer"), "annuler");
+                check(AcademyClientTest.run(s, true, "tournoi creer " + draft), "créer " + mode);
+                check(AcademyClientTest.run(s, false, "tournoi inscription") == (mode == Rules.Banlist.CUSTOM), "carte limitée, banlist " + mode);
+                if (mode == Rules.Banlist.CUSTOM) break;                       // SERVER, puis CUSTOM : celle qui sert ensuite
+            }
+            current().register(rival);
+            deck(rival, main(39), List.of());                                  // changé après l'inscription
+            check(AcademyClientTest.run(s, true, "tournoi lancer"), "lancer la finale");
+        });
+        ctx.waitTicks(80);
+        server.runOnServer(s -> {
+            check(!YgoApi.get().isDueling(rival), "deck incorrect : le duel attend");
+            deck(rival, main(40), List.of());
+        });
+        server.waitFor(s -> YgoApi.get().isDueling(rival), 200);
+        ctx.waitTicks(20);
+        ctx.takeScreenshot("tournoi_duel");
+        server.runOnServer(s -> {
+            var session = session(rival);
+            check(YgoApi.get().isDueling(player(s).getUUID()), "les deux jouent");
+            check(session.engine().state().player(0).lifePoints() == 4321 && session.engine().state().player(1).lifePoints() == 4321, "LP du tournoi");
+            check(!AcademyClientTest.run(s, false, "dortoir"), "pas de téléportation en plein duel");
+            DuelManager.get().forfeit(s.getPlayerList().getPlayer(rival));
+        });
+        server.waitFor(s -> YgoApi.get().isDueling(rival), 200);               // deuxième manche, lancée toute seule
+        server.runOnServer(s -> {
+            UUID me = player(s).getUUID();
+            var m = current().lastMatch(me).orElseThrow();
+            check(m.winsA() + m.winsB() == 1 && rival.equals(m.starts()), "première manche enregistrée");
+            check(session(rival).engine().state().turnPlayer() == session(rival).seatOf(rival), "le perdant commence");
+            DuelManager.get().forfeit(player(s));
+        });
+        server.waitFor(s -> YgoApi.get().isDueling(rival), 200);
+        server.runOnServer(s -> {
+            UUID me = player(s).getUUID();
+            check(session(rival).engine().state().turnPlayer() == session(rival).seatOf(me), "l'autre perdant commence");
+            check(AcademyClientTest.run(s, true, "tournoi gagnant " + player(s).getScoreboardName()), "décision de l'admin");
+            check(!YgoApi.get().isDueling(me) && !YgoApi.get().isDueling(rival), "duel arrêté par la décision");
+            check(current().winner().orElseThrow().equals(me), "tournoi fini");
+        });
+        server.waitFor(s -> player(s).getInventory().getNonEquipmentItems().stream().filter(i -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(i.getItem())
+                .toString().equals("ygocraft:sealed_booster")).mapToInt(net.minecraft.world.item.ItemStack::getCount).sum() == 2, 200);
+        server.runOnServer(s -> s.getPlayerList().remove(s.getPlayerList().getPlayer(rival)));
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+    }
+
+    private static DuelSession session(UUID player) {
+        try {
+            var field = DuelManager.class.getDeclaredField("duels");
+            field.setAccessible(true);
+            return (DuelSession) ((java.util.Map<?, ?>) field.get(DuelManager.get())).get(YgoApi.get().duelOf(player).orElseThrow());
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static void shots(ClientGameTestContext ctx, String name) {
@@ -72,7 +178,7 @@ final class TournamentSteps {
         press(ctx, "Créer un tournoi");
         ctx.runOnClient(mc -> {
             type(mc.gui.screen(), "Nom du tournoi", "Coupe GX");
-            type(mc.gui.screen(), "LP de départ (à venir)", "8000");
+            type(mc.gui.screen(), "LP de départ", "8000");
             type(mc.gui.screen(), "Deck min", "40");
             type(mc.gui.screen(), "Deck max", "60");
         });
@@ -126,10 +232,11 @@ final class TournamentSteps {
         ctx.waitTicks(3);
     }
 
-    private static void deck(MinecraftServer s, List<Long> main, List<Long> extra) {
-        var profile = YgoApi.get().onlineProfile(player(s).getUUID()).orElseThrow();
+    private static void deck(UUID player, List<Long> main, List<Long> extra) {
+        var profile = YgoApi.get().onlineProfile(player).orElseThrow();
         profile.lock().lock();
         try {
+            for (var part : List.of(main, extra)) for (long id : part) if (profile.count(id) < 3) profile.addCards(id, 3);
             profile.putDeck(new Deck("test", "Test", main, extra, List.of()));
             profile.setActiveDeck("test");
         } finally {
@@ -137,24 +244,27 @@ final class TournamentSteps {
         }
     }
 
+    /** {@code size} cartes acceptées par le serveur, 3 exemplaires de chaque. */
+    private static List<Long> main(int size) { return java.util.stream.IntStream.range(0, size).mapToObj(i -> vanillas.get(i / 3)).toList(); }
+
+    private static java.util.Set<DeckProblem.Code> codes(UUID player, long card, boolean ignoreBanlist) {
+        return YgoApi.get().validateDeck(player, new Deck("x", "x", Collections.nCopies(3, card), List.of(), List.of()), ignoreBanlist).stream()
+                .filter(p -> p.cardId() != 0 && p.code() != DeckProblem.Code.NOT_ENOUGH_OWNED).map(DeckProblem::code).collect(java.util.stream.Collectors.toSet());
+    }
+
     private static void registration(MinecraftServer s) {
         Tournament t = current();
         check(t.rewards().size() == 5 && t.rules().lp() == 8000 && t.rules().cards().equals(java.util.Map.of(other, 0, 89631139L, 1, fusion, 0)) && t.rules().banlist() == com.ygoacademy.logic.Rules.Banlist.BOTH, "tournoi reçu comme préparé : " + t.toJson());
         check(AcademyStore.state().presets.containsKey("Coupe GX"), "règles enregistrées");
-        deck(s, Collections.nCopies(40, vanilla), List.of(fusion));
+        deck(player(s).getUUID(), main(40), List.of(fusion));
         check(!AcademyClientTest.run(s, false, "tournoi inscription"), "deck avec Fusion refusé");
-        deck(s, Collections.nCopies(39, vanilla), List.of());
+        deck(player(s).getUUID(), main(39), List.of());
         check(!AcademyClientTest.run(s, false, "tournoi inscription"), "deck trop petit refusé");
-        deck(s, Collections.nCopies(40, vanilla), List.of());
+        deck(player(s).getUUID(), main(40), List.of());
         check(AcademyClientTest.run(s, false, "tournoi inscription"), "deck conforme accepté");
         check(!AcademyClientTest.run(s, true, "tournoi creer " + "{}"), "un seul tournoi à la fois");
         for (int i = 0; i < FAKES; i++) t.register(fake(i));
         AcademyStore.changed();
-    }
-
-    private static void duel(UUID a, UUID b, UUID winner, String reason) {
-        YgoEvents.DUEL_STARTED.invoker().onStart("test", a, b);
-        YgoEvents.DUEL_ENDED.invoker().onEnd("test", winner, reason);
     }
 
     private static void play(MinecraftServer s) {
@@ -177,24 +287,8 @@ final class TournamentSteps {
             check(AcademyClientTest.run(s, true, "tournoi gagnant " + AcademyStore.state().roster.name(m.a())), "victoire donnée");
         }
         UUID foe = t.lastMatch(me).orElseThrow().opponent(me);
-        duel(me, foe, me, "lp_zero");
-        check(t.between(me, foe).isPresent(), "adversaire sans deck : le duel ne compte pas");
-        YgoApi real = YgoApi.get();
-        // les joueurs fictifs n'ont pas de profil : celui du vrai joueur leur sert de deck
-        YgoApi.Holder.set((YgoApi) Proxy.newProxyInstance(YgoApi.class.getClassLoader(), new Class<?>[]{YgoApi.class},
-                (proxy, m, args) -> m.invoke(real, m.getName().equals("onlineProfile") ? new Object[]{me} : args)));
-        try {
-            duel(me, foe, null, "server_stopped");
-            check(t.lastMatch(me).orElseThrow().playable(), "duel arrêté : à rejouer");
-            deck(s, Collections.nCopies(40, vanilla), List.of(fusion));
-            duel(me, foe, me, "lp_zero");
-            check(t.between(me, foe).isPresent(), "deck changé après l'inscription : refusé");
-            deck(s, Collections.nCopies(40, vanilla), List.of());
-            duel(foe, me, me, "lp_zero");
-        } finally {
-            YgoApi.Holder.set(real);
-        }
-        check(t.between(me, foe).isEmpty() && !t.lastMatch(me).orElseThrow().has(foe), "victoire enregistrée toute seule");
+        check(AcademyClientTest.run(s, true, "tournoi gagnant " + p.getScoreboardName()), "victoire donnée");
+        check(t.between(me, foe).isEmpty() && !t.lastMatch(me).orElseThrow().has(foe), "match suivant");
     }
 
     private static void finish(MinecraftServer s) {

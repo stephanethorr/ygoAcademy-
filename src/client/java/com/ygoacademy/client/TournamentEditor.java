@@ -295,7 +295,7 @@ public final class TournamentEditor extends BaseScreen {
             case BANNED -> g.text(font, banlist == Rules.Banlist.SERVER ? tr("ui.banlist_server_help") : tr("ui.banned_count", bannedCards.size()), lx, top + 21, Ui.GOLD, false);
             case REWARDS -> drawRewards(g);
         }
-        drawFooter(g, page == Page.BANNED && banlist == Rules.Banlist.CUSTOM ? tr("ui.custom_pending") : tr("ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
+        drawFooter(g, tr("ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 

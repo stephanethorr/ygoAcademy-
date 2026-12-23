@@ -129,7 +129,7 @@ public final class AcademyClientTest implements FabricClientGameTest {
             check(!run(s, false, c), "réservé aux admins : " + c);
         for (String[] c : new String[][]{{"team ", "obelisque"}, {"team slifer ", me}, {"team retirer Ch", "Chumley"}, {"argent donner joueur ", "Chumley"}, {"argent donner joueur Chumley ", "500"},
                 {"points fixer dortoir rouge ", "100"}, {"carte donner dortoir ", "bleu"}, {"carte donner joueur Chumley 1 dragon t", "Dragon Treasure"},
-                {"booster donner joueur Chumley 1 legend", "LOB"}, {"hologramme supprimer ", "1"}, {"tournoi ", "rassembler"}}) {
+                {"booster donner joueur Chumley 1 legend", "ygocraft:lob_classic"}, {"hologramme supprimer ", "1"}, {"tournoi ", "rassembler"}}) {
             var dispatcher = s.getCommands().getDispatcher();
             var source = p.createCommandSourceStack().withPermission(LevelBasedPermissionSet.GAMEMASTER);
             var texts = dispatcher.getCompletionSuggestions(dispatcher.parse("academie " + c[0], source)).join().getList().stream().map(suggestion -> suggestion.getText()).toList();

@@ -72,9 +72,13 @@ class TournamentTest {
     @Test void bestOfThreeAndDraws() {
         Tournament t = started(2, 3, 1);
         var m = next(t);
+        assertNull(m.starts(), "première manche : tirage au sort");
         t.report(m, m.a(), rng);
+        assertEquals(m.b(), m.starts(), "le perdant commence la suivante");
+        assertEquals(m.b(), next(Tournament.fromJson(t.toJson())).starts(), "gardé après un redémarrage");
         t.report(m, null, rng);
         t.report(m, m.b(), rng);
+        assertEquals(m.a(), m.starts());
         t.report(m, null, rng);
         assertNull(m.winner(), "deux nuls, mais pas de suite");
         t.report(m, m.b(), rng);

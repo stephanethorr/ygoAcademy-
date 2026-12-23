@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
  *
  * @param place 1 = vainqueur, 2 = finaliste, 0 = tous les participants
  * @param dorm  false = au joueur ; true = à tout son dortoir (points : une fois au dortoir ; le reste : à chaque membre)
- * @param ref   numéro de carte ou code d'extension, vide pour l'argent et les points
+ * @param ref   numéro de carte ou booster, vide pour l'argent et les points
  */
 public record Reward(int place, boolean dorm, Kind kind, long amount, String ref) {
     public enum Kind { MONEY, POINTS, CARD, BOOSTER }
