@@ -84,10 +84,14 @@ final class TournamentSteps {
         press(ctx, "Dieu Créateur");
         shots(ctx, "monstres");
         page(ctx, TournamentEditor.Page.BANNED);
+        shots(ctx, "banlist_serveur");
+        press(ctx, "Les deux");
         ctx.runOnClient(mc -> type(mc.gui.screen(), "Nom ou numéros de cartes…", other + ", 89631139 " + fusion));
         ctx.waitTicks(10);
         press(ctx, "Tout (3)");
-        shots(ctx, "cartes");
+        ctx.runOnClient(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractButton b
+                && b.getMessage().getString().startsWith("✕ Blue-Eyes")).map(c -> (net.minecraft.client.gui.components.AbstractButton) c).findFirst().orElseThrow().onPress(null));
+        shots(ctx, "banlist");
         page(ctx, TournamentEditor.Page.REWARDS);
         ctx.runOnClient(mc -> type(mc.gui.screen(), "Quantité", "500"));
         press(ctx, "Ajouter");
@@ -95,7 +99,7 @@ final class TournamentSteps {
         press(ctx, "À son dortoir");
         press(ctx, "Ajouter");
         press(ctx, "Au joueur");
-        press(ctx, "Cartes", 1);
+        press(ctx, "Cartes");
         ctx.runOnClient(mc -> type(mc.gui.screen(), "Quantité", "2"));
         ctx.runOnClient(mc -> type(mc.gui.screen(), "Nom ou numéros de cartes…", other + " 89631139"));
         ctx.waitTicks(10);
@@ -135,7 +139,7 @@ final class TournamentSteps {
 
     private static void registration(MinecraftServer s) {
         Tournament t = current();
-        check(t.rewards().size() == 5 && t.rules().lp() == 8000 && t.rules().bannedCards().size() == 3, "tournoi reçu comme préparé : " + t.toJson());
+        check(t.rewards().size() == 5 && t.rules().lp() == 8000 && t.rules().cards().equals(java.util.Map.of(other, 0, 89631139L, 1, fusion, 0)) && t.rules().banlist() == com.ygoacademy.logic.Rules.Banlist.BOTH, "tournoi reçu comme préparé : " + t.toJson());
         check(AcademyStore.state().presets.containsKey("Coupe GX"), "règles enregistrées");
         deck(s, Collections.nCopies(40, vanilla), List.of(fusion));
         check(!AcademyClientTest.run(s, false, "tournoi inscription"), "deck avec Fusion refusé");
@@ -154,7 +158,16 @@ final class TournamentSteps {
     }
 
     private static void play(MinecraftServer s) {
+        var p = player(s);
+        double x = p.getX();
+        check(!AcademyClientTest.run(s, false, "tournoi set") && !AcademyClientTest.run(s, false, "tournoi rassembler"), "lieu réservé aux admins");
+        check(!AcademyClientTest.run(s, false, "tournoi aller") && !AcademyClientTest.run(s, false, "tournoi retour"), "pas encore de lieu");
+        check(AcademyClientTest.run(s, true, "tournoi set"), "lieu du tournoi");
+        p.teleportTo(x + 100, p.getY(), p.getZ());
         check(AcademyClientTest.run(s, true, "tournoi lancer"), "lancer");
+        check(Math.abs(p.getX() - x) < 0.01, "amené au tournoi");
+        p.teleportTo(x + 3, p.getY(), p.getZ());
+        check(AcademyClientTest.run(s, true, "tournoi rassembler") && AcademyStore.state().returns.get(p.getUUID()).x() == x + 100, "rappelé : le retour reste le premier endroit");
         check(!AcademyClientTest.run(s, false, "tournoi inscription"), "inscriptions fermées");
         UUID me = player(s).getUUID();
         Tournament t = current();
@@ -169,7 +182,7 @@ final class TournamentSteps {
         YgoApi real = YgoApi.get();
         // les joueurs fictifs n'ont pas de profil : celui du vrai joueur leur sert de deck
         YgoApi.Holder.set((YgoApi) Proxy.newProxyInstance(YgoApi.class.getClassLoader(), new Class<?>[]{YgoApi.class},
-                (p, m, args) -> m.invoke(real, m.getName().equals("onlineProfile") ? new Object[]{me} : args)));
+                (proxy, m, args) -> m.invoke(real, m.getName().equals("onlineProfile") ? new Object[]{me} : args)));
         try {
             duel(me, foe, null, "server_stopped");
             check(t.lastMatch(me).orElseThrow().playable(), "duel arrêté : à rejouer");
@@ -201,6 +214,10 @@ final class TournamentSteps {
         check(AcademyStore.state().points.total(Period.DAY, Dorm.RED) == red + 500, "points au dortoir, une seule fois");
         UUID second = t.placed(2).iterator().next();
         check(AcademyStore.state().gifts.stream().anyMatch(g -> g.player().equals(second) && g.kind() == com.ygoacademy.logic.Gift.Kind.BOOSTER), "booster du finaliste en attente");
+        double x = player(s).getX();
+        check(AcademyClientTest.run(s, false, "tournoi retour") && Math.abs(player(s).getX() - x - 100) < 0.01, "revenu où il était");
+        check(!AcademyClientTest.run(s, false, "tournoi retour"), "un seul retour");
+        player(s).teleportTo(x, player(s).getY(), player(s).getZ());
         check(!AcademyClientTest.run(s, true, "tournoi gagnant Jaden"), "rien ne se corrige après les récompenses");
     }
 }

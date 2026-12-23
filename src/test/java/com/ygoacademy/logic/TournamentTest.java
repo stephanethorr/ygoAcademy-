@@ -31,7 +31,7 @@ class TournamentTest {
     }
 
     private static Rules rules(Set<String> banned, Range atk, Range def, Range level, Range main, Set<Long> cards, int bestOf) {
-        return new Rules(banned, atk, def, level, main, cards, 0, bestOf);
+        return new Rules(banned, atk, def, level, main, cards.stream().collect(java.util.stream.Collectors.toMap(c -> c, c -> 0)), 0, bestOf, Rules.Banlist.BOTH);
     }
 
     private static Rules free(int bestOf) { return rules(Set.of(), Range.ANY, Range.ANY, Range.ANY, Range.ANY, Set.of(), bestOf); }
@@ -153,6 +153,8 @@ class TournamentTest {
         assertEquals(t.toJson(), Tournament.fromJson(t.toJson()).toJson());
         AcademyState s = new AcademyState(java.time.LocalDate.of(2026, 12, 23));
         s.tournament = t;
+        s.arena = new Place("minecraft:overworld", 1, 64, 2, 90, 0);
+        s.returns.put(id(1), s.arena);
         s.presets.put("Sans Fusion", limits(Set.of("fusion"), new Range(0, 1500), Range.ANY, Range.ANY, Set.of(7L)));
         assertEquals(s.toJson(), AcademyState.fromJson(s.toJson()).toJson());
     }
@@ -174,7 +176,6 @@ class TournamentTest {
         assertEquals(List.of(VANILLA), refused(limits(Set.of(), new Range(Rules.NONE, 1800), Range.ANY, Range.ANY, Set.of())), "ATK « ? » acceptée");
         assertEquals(List.of(EFFECT, FUSION), refused(limits(Set.of(), Range.ANY, new Range(1000, Rules.NONE), Range.ANY, Set.of())));
         assertEquals(List.of(VANILLA, EFFECT), refused(limits(Set.of(), Range.ANY, Range.ANY, new Range(5, 6), Set.of())));
-        assertEquals(List.of(FIELD), refused(limits(Set.of(), Range.ANY, Range.ANY, Range.ANY, Set.of(4L))));
     }
 
     private static List<CardData> refused(Rules l) {
@@ -186,6 +187,27 @@ class TournamentTest {
         Deck deck = new Deck("d", "Deck", Collections.nCopies(46, 1L), List.of(3L), List.of(5L));
         assertEquals(List.of(new Rules.Problem(0, "main"), new Rules.Problem(3, "fusion")),
                 l.check(deck, i -> i == 1 ? VANILLA : FUSION));
+    }
+
+    @Test void banlistModes() {
+        Deck deck = new Deck("d", "Deck", List.of(1L, 1L, 2L, 2L, 2L, 4L), List.of(), List.of());
+        for (Rules.Banlist mode : Rules.Banlist.values()) {
+            Rules r = new Rules(Set.of(), Range.ANY, Range.ANY, Range.ANY, Range.ANY, Map.of(1L, 2, 2L, 1, 4L, 0), 0, 1, mode);
+            assertEquals(r, Rules.fromJson(r.toJson()));
+            assertEquals(mode == Rules.Banlist.SERVER ? List.of() : List.of(new Rules.Problem(2, "card_1"), new Rules.Problem(4, "card")),
+                    r.check(deck, i -> i == 1 ? VANILLA : i == 2 ? EFFECT : FIELD), mode.name());
+        }
+        // deux illustrations de la même carte comptent ensemble
+        Rules one = new Rules(Set.of(), Range.ANY, Range.ANY, Range.ANY, Range.ANY, Map.of(99L, 1), 0, 1, Rules.Banlist.CUSTOM);
+        assertEquals(List.of(new Rules.Problem(1, "card_1")), one.check(new Deck("d", "Deck", List.of(1L, 99L), List.of(), List.of()), i -> VANILLA));
+    }
+
+    @Test void readsRulesSavedBeforeTheBanlistChoice() {
+        var json = free(1).toJson();
+        json.remove("limits");
+        json.remove("banlist");
+        json.add("cards", com.google.gson.JsonParser.parseString("[4]"));
+        assertEquals(Map.of(4L, 0), Rules.fromJson(json).cards());
     }
 
     @Test void badDraftsAreRefused() {

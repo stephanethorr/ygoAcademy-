@@ -41,6 +41,12 @@ public final class Dorms {
         return server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(place.dimension())));
     }
 
+    static boolean dueling(UUID player) { return duels.values().stream().anyMatch(d -> d.contains(player)); }
+
+    static void teleport(ServerPlayer player, ServerLevel level, Place place) {
+        player.teleportTo(level, place.x(), place.y(), place.z(), Set.of(), place.yaw(), place.pitch(), true);
+    }
+
     /** @return l'erreur à afficher, ou {@code null} si le joueur est arrivé */
     public static Component teleportHome(ServerPlayer player) {
         Dorm dorm = AcademyStore.state().roster.dormOf(player.getUUID()).orElse(null);
@@ -48,12 +54,12 @@ public final class Dorms {
         Place place = AcademyStore.state().dormPlaces.get(dorm);
         ServerLevel level = place == null ? null : level(player.level().getServer(), place);
         if (level == null) return Component.translatable("ygoacademy.dorm.error.not_set", Teams.name(dorm));
-        if (duels.values().stream().anyMatch(d -> d.contains(player.getUUID()))) return Component.translatable("ygoacademy.dorm.error.dueling");
+        if (dueling(player.getUUID())) return Component.translatable("ygoacademy.dorm.error.dueling");
         long now = System.nanoTime() / 1_000_000_000L;
         Long last = lastTeleport.get(player.getUUID());
         long wait = last == null ? 0 : last + AcademyConfig.get().teleportation_delai_secondes - now;
         if (wait > 0) return Component.translatable("ygoacademy.dorm.error.cooldown", wait);
-        player.teleportTo(level, place.x(), place.y(), place.z(), Set.of(), place.yaw(), place.pitch(), true);
+        teleport(player, level, place);
         lastTeleport.put(player.getUUID(), now);
         return null;
     }

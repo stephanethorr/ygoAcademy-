@@ -113,6 +113,8 @@ public final class AcademyNet {
             rankings.add(p.name(), dorms);
         }
         o.add("rankings", rankings);
+        o.addProperty("arena", s.arena != null);
+        o.addProperty("away", s.returns.containsKey(player.getUUID()));
         if (s.tournament != null) o.add("tournament", tournament(s, player));
         if (admin) {
             JsonObject presets = new JsonObject();
@@ -146,8 +148,7 @@ public final class AcademyNet {
         o.addProperty("name", t.name());
         o.addProperty("started", t.started());
         o.addProperty("registered", t.players().contains(viewer.getUUID()));
-        o.addProperty("playing", t.started() && !t.finished() && !t.out().contains(viewer.getUUID())
-                && t.lastMatch(viewer.getUUID()).filter(m -> m.winner() == null || m.winner().equals(viewer.getUUID())).isPresent());
+        o.addProperty("playing", t.started() && !t.finished() && t.active(viewer.getUUID()));
         t.winner().ifPresent(w -> o.add("winner", person(s, w)));
         o.add("rules", withCardNames(t.rules()));
         JsonArray rewards = new JsonArray(), players = new JsonArray(), rounds = new JsonArray();
@@ -185,7 +186,7 @@ public final class AcademyNet {
 
     private static JsonObject withCardNames(Rules rules) {
         JsonObject o = rules.toJson(), names = new JsonObject();
-        for (long id : rules.bannedCards()) names.addProperty(Long.toString(id), cardName(id));
+        for (long id : rules.cards().keySet()) names.addProperty(Long.toString(id), cardName(id));
         o.add("names", names);
         return o;
     }

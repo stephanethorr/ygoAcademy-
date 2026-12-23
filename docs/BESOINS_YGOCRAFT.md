@@ -11,6 +11,7 @@ ce sont des **ajouts** à l'API. Le texte ci-dessous est à donner tel quel à l
 | B4 | Dons à numéro unique | Jamais deux fois le même don | Haute |
 | B5 | Vérifier un deck | Inscription aux tournois | Haute |
 | B6 | Image d'une carte côté client | Beaux écrans | Confort |
+| B7 | Duel organisé sans la banlist du serveur | Banlist personnalisée d'un tournoi | Haute |
 
 ---
 
@@ -115,6 +116,16 @@ static String cardName(long cardId);
 ```
 
 Si la classe de dessin de Minecraft 26.3 porte un autre nom dans le projet, utilise celle des écrans actuels et dis-le-moi.
+
+### B7. Ignorer la banlist du serveur pour un duel organisé
+
+```java
+/** Comme startDuel(request) ; true : banlist du serveur et ban_rules ignorées pour ce duel, tout le reste est revérifié. */
+DuelStart startDuel(DuelRequest request, boolean ignoreBanlist);
+List<DeckProblem> validateDeck(UUID player, Deck deck, boolean ignoreBanlist);
+```
+
+Les versions sans ce paramètre restent, et valent `false`. Le contrôle des cartes interdites pendant le duel suit le même choix.
 
 ### Vérifications
 

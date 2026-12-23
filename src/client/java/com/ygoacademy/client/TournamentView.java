@@ -63,6 +63,10 @@ final class TournamentView {
             if (!over) row.add(s.confirm("ui.cancel_tournament", true, () -> s.command("tournoi annuler confirmer")));
             if (over) row.add(new BaseScreen.Choice(tr("ui.create_tournament"), Ui.GOLD, false, s::openEditor));
         }
+        boolean away = s.view().get("away").getAsBoolean(), arena = s.view().get("arena").getAsBoolean();
+        if (away) s.button(left(), s.y + 4, 62, tr("ui.go_back"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi retour"); s.onClose(); });
+        else if (arena && !over && t.get("registered").getAsBoolean()) s.button(left(), s.y + 4, 62, tr("ui.go_arena"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi aller"); s.onClose(); });
+        if (admin() && arena && !over) s.button(left() + width() - 62, s.y + 4, 62, tr("ui.gather"), 0xFF7FB8FF, false, true, () -> s.command("tournoi rassembler"));
         if (!row.isEmpty()) s.row(left(), s.top, width(), row);
     }
 
@@ -167,12 +171,16 @@ final class TournamentView {
             else if (min >= 0) out.add(tr("ui.range_min", RuleText.name(k), min));
             else if (max >= 0) out.add(tr("ui.range_max", RuleText.name(k), max));
         }
-        MutableComponent banned = Component.empty(), cards = Component.empty();
+        String mode = rules.get("banlist").getAsString();
+        out.add(tr("ui.banlist_line", tr("ui.banlist." + mode.toLowerCase(Locale.ROOT))));
+        MutableComponent banned = Component.empty();
         for (JsonElement e : rules.getAsJsonArray("banned")) banned.append(banned.getSiblings().isEmpty() ? "" : ", ").append(RuleText.name(e.getAsString()));
-        rules.getAsJsonObject("names").entrySet().forEach(e -> cards.append(cards.getSiblings().isEmpty() ? "" : ", ").append(e.getValue().getAsString()));
         if (!banned.getSiblings().isEmpty()) out.add(tr("ui.banned", banned));
-        if (!cards.getSiblings().isEmpty()) out.add(tr("ui.banned_cards", cards));
-        if (out.size() == 1) out.add(tr("ui.no_rule").withColor(Ui.DIM));
+        if (!mode.equals("SERVER")) for (int limit = 0; limit < 3; limit++) {
+            List<String> names = new ArrayList<>();
+            for (var e : rules.getAsJsonObject("limits").entrySet()) if (e.getValue().getAsInt() == limit) names.add(rules.getAsJsonObject("names").get(e.getKey()).getAsString());
+            if (!names.isEmpty()) out.add(tr("ui.limit_" + limit, String.join(", ", names)));
+        }
         return out;
     }
 

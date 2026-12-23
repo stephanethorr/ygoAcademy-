@@ -9,7 +9,8 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
    conversation et garde-le actif tout du long. La plus petite solution qui fait TOUT ce qui est demandé.
 2. **Ne modifie JAMAIS YGOCraft** et ne recopie pas son code. N'utilise que `com.ygocraft.mod.api` et les types qu'elle renvoie.
    S'il manque un point d'accroche : pas de bricolage, écris la demande dans `docs/BESOINS_YGOCRAFT.md` avec un prompt prêt à
-   donner à l'autre IA, sans rien changer au cœur du jeu, et préviens le propriétaire.
+   donner à l'autre IA, sans rien changer au cœur du jeu, et préviens le propriétaire. Il est d'accord pour que tu l'envoies toi-même à la session
+   « YGOCraft : API pour YGO Academy ».
 3. Mêmes versions que YGOCraft : Minecraft, Fabric, Java (`gradle.properties`).
 4. **Le serveur est seul juge** : les écrans envoient des commandes `/academie`, jamais des résultats. Aucune carte cachée ne part
    vers un client.
@@ -22,7 +23,7 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
 10. De **belles interfaces** : écrans et hologrammes vérifiés avec des captures que tu regardes toi-même.
 11. Tournois : jamais de deck de prêt aléatoire ; récompenses au choix (argent, points de dortoir, cartes, boosters), par joueur
     ou par équipe, prévues à la création. Cartes : par nom ou plusieurs numéros à la fois. Boosters : choisis dans une liste,
-    jamais tapés à la main.
+    jamais tapés à la main. Banlist au choix : serveur, personnalisée, ou les deux. Retour du lieu du tournoi proposé, jamais forcé.
 12. Pas de sous-agents. Propose tes idées en plus, mais ne les code pas sans accord.
 13. **Livrable = le .jar** : à la fin, CI de `main` verte, donne le lien direct
     https://github.com/stephanethorr/ygoAcademy-/releases/download/dernier-build/ygoacademy.jar
@@ -39,6 +40,6 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
 ## Où est quoi
 
 - `logic/` : `Roster` (équipes), `Points` (périodes, classements), `Gift`, `Rules` / `Tournament` / `Reward` (tournois), `AcademyState` (tout ce qui est sauvegardé).
-- `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `Tournaments`, `AcademyCommands`, `TournamentCommands`, `AcademyNet`.
+- `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `Tournaments`, `Arena` (lieu du tournoi), `AcademyCommands`, `TournamentCommands`, `AcademyNet`.
 - `src/client` : `AcademyScreen`, `TournamentView` (onglet), `TournamentEditor` (création) ; `BaseScreen` et `Ui` = style commun, à
   réutiliser pour tout nouvel écran.

@@ -34,6 +34,8 @@ public final class TournamentEditor extends BaseScreen {
     /** Bornes tapées : « atk_min » → « 1000 » ; vide = pas de borne. */
     private final Map<String, String> bounds = new HashMap<>();
     private final Set<String> banned = new TreeSet<>();
+    private Rules.Banlist banlist = Rules.Banlist.SERVER;
+    private final Map<String, Integer> limits = new HashMap<>();
     private final Map<String, String> bannedCards = new LinkedHashMap<>(), cards = new LinkedHashMap<>(), boosters = new LinkedHashMap<>();
     private final List<JsonObject> rewards = new ArrayList<>();
 
@@ -79,11 +81,13 @@ public final class TournamentEditor extends BaseScreen {
 
     private JsonObject rules() {
         JsonObject o = new JsonObject();
-        JsonArray b = new JsonArray(), c = new JsonArray();
+        JsonArray b = new JsonArray();
+        JsonObject c = new JsonObject();
         banned.forEach(b::add);
-        bannedCards.keySet().forEach(id -> c.add(Long.parseLong(id)));
+        bannedCards.keySet().forEach(id -> c.addProperty(id, limits.get(id)));
         o.add("banned", b);
-        o.add("cards", c);
+        o.add("limits", c);
+        o.addProperty("banlist", banlist.name());
         for (String k : List.of("atk", "def", "level", "main")) {
             JsonArray r = new JsonArray();
             for (String side : List.of("_min", "_max")) {
@@ -102,6 +106,9 @@ public final class TournamentEditor extends BaseScreen {
         rules.getAsJsonArray("banned").forEach(e -> banned.add(e.getAsString()));
         bannedCards.clear();
         rules.getAsJsonObject("names").entrySet().forEach(e -> bannedCards.put(e.getKey(), e.getValue().getAsString()));
+        limits.clear();
+        rules.getAsJsonObject("limits").entrySet().forEach(e -> limits.put(e.getKey(), e.getValue().getAsInt()));
+        banlist = Rules.Banlist.valueOf(rules.get("banlist").getAsString());
         for (String k : List.of("atk", "def", "level", "main"))
             for (int i = 0; i < 2; i++) {
                 int v = rules.getAsJsonArray(k).get(i).getAsInt();
@@ -140,7 +147,7 @@ public final class TournamentEditor extends BaseScreen {
             case GENERAL -> initGeneral();
             case CARDS -> initCards();
             case MONSTERS -> initMonsters();
-            case BANNED -> picker(true, x + PAD, top + 12, w - 2 * PAD, bottom(), bannedCards);
+            case BANNED -> initBanlist();
             case REWARDS -> initRewards();
         }
         button(x + PAD, y + 4, 52, tr("ui.back"), Ui.GOLD, false, true, this::back);
@@ -211,6 +218,14 @@ public final class TournamentEditor extends BaseScreen {
         toggles(Rules.RACES, top + 40, 4, 17);
     }
 
+    private void initBanlist() {
+        List<Choice> modes = new ArrayList<>();
+        for (Rules.Banlist m : Rules.Banlist.values())
+            modes.add(new Choice(tr("ui.banlist." + m.name().toLowerCase(Locale.ROOT)), Ui.GOLD, banlist == m, () -> { banlist = m; refresh(); }));
+        row(x + PAD, top, w - 2 * PAD, modes);
+        if (banlist != Rules.Banlist.SERVER) picker(true, x + PAD, top + 32, w - 2 * PAD, bottom(), bannedCards, limits);
+    }
+
     private int rewardsX() { return x + PAD + (w - 2 * PAD) * 62 / 100 + 6; }
 
     private void initRewards() {
@@ -277,10 +292,10 @@ public final class TournamentEditor extends BaseScreen {
                 label(g, "rule.level", lx + 2 * third, top);
                 label(g, "ui.races", lx, top + 30);
             }
-            case BANNED -> g.text(font, tr("ui.banned_count", bannedCards.size()), lx, top, Ui.GOLD, false);
+            case BANNED -> g.text(font, banlist == Rules.Banlist.SERVER ? tr("ui.banlist_server_help") : tr("ui.banned_count", bannedCards.size()), lx, top + 21, Ui.GOLD, false);
             case REWARDS -> drawRewards(g);
         }
-        drawFooter(g, tr("ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
+        drawFooter(g, page == Page.BANNED && banlist == Rules.Banlist.CUSTOM ? tr("ui.custom_pending") : tr("ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 

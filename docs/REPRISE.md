@@ -11,9 +11,13 @@
 
 Tout marche : équipes, dortoirs, dons, points, classements, hologrammes, tournois (création, inscriptions, arbre, récompenses).
 
+B1 à B6 sont écrits dans la branche `agent/api-academy` de YGOCraft ; B7 a été demandé à la session « YGOCraft : API pour YGO
+Academy ». Supprimer `libs/ygocraft.jar` pour prendre la version publiée.
+
 Reste à faire **quand YGOCraft aura livré `docs/BESOINS_YGOCRAFT.md`** (`YgoApi.API_VERSION` = 2). Chercher `shortcut:` dans le code :
 - [ ] Duels de tournoi lancés tout seuls avec `startDuel` (B1) : LP de départ, le perdant de la manche commence la suivante, jamais de
       deck de prêt, `validateDeck` (B5). Retirer alors « (à venir) » de `ui.lp` et « (pas encore appliqué) » de `ui.lp_line`.
+- [ ] Banlist « Personnalisée » vraiment à la place de celle du serveur (B7, `ignoreBanlist`). Retirer alors `ui.custom_pending`.
 - [ ] Boosters remis (B3) : la file de dons les garde déjà. `Gift.ref` = code de l'extension ; retrouver le booster par ses `sets()`.
 - [ ] `Gifts` passe à `grantOnce` (B4) ; `Dorms` passe à `isDueling` (B2).
 

@@ -48,6 +48,7 @@ public final class Tournaments {
         ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) checkAbsences(); });
         ServerPlayConnectionEvents.JOIN.register((listener, sender, s) -> {
             UUID id = listener.getPlayer().getUUID();
+            if (current() == null || current().finished() || current().started() && !current().active(id)) Arena.offerReturn(listener.getPlayer());
             if (current() != null) current().lastMatch(id).filter(Tournament.Match::playable).ifPresent(m -> announce(m, id));
         });
         YgoEvents.DUEL_STARTED.register(Tournaments::duelStarted);
@@ -120,13 +121,18 @@ public final class Tournaments {
         boolean wasFinished = t.finished();
         Set<List<UUID>> before = new HashSet<>();
         for (Tournament.Match m : t.playable()) before.add(List.of(m.a(), m.b()));
+        Set<UUID> eliminated = new HashSet<>(t.players());
+        eliminated.removeIf(p -> !t.active(p));                       // en course avant…
         action.run();
         AcademyStore.changed();
+        eliminated.removeIf(t::active);                               // …et plus maintenant
+        if (!t.finished()) server.getPlayerList().getPlayers().stream().filter(p -> eliminated.contains(p.getUUID())).forEach(Arena::offerReturn);
         for (Tournament.Match m : t.playable()) if (!before.contains(List.of(m.a(), m.b()))) for (UUID p : List.of(m.a(), m.b())) announce(m, p);
         if (!t.finished() || wasFinished) return;
         everyone(Component.translatable("ygoacademy.tournament.won", AcademyStore.state().roster.name(t.winner().orElseThrow()), t.name())
                 .withStyle(ChatFormatting.GOLD));
         reward(t);
+        server.getPlayerList().getPlayers().forEach(Arena::offerReturn);
     }
 
     private static void reward(Tournament t) {

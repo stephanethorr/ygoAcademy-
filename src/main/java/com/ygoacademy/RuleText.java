@@ -11,7 +11,7 @@ public final class RuleText {
         for (String[] p : new String[][]{{"attribute_", "attribute"}, {"race_", "race"}, {"spell_", "spell_type"}, {"trap_", "trap_type"}})
             if (rule.startsWith(p[0])) return Component.translatable("ygocraft." + p[1] + "." + rule.substring(p[0].length()));
         return switch (rule) {
-            case "spell", "trap", "atk", "def", "level", "main", "card", "effect", "normal" -> Component.translatable("ygoacademy.rule." + rule);
+            case "spell", "trap", "atk", "def", "level", "main", "card", "card_1", "card_2", "effect", "normal" -> Component.translatable("ygoacademy.rule." + rule);
             default -> Component.translatable("ygocraft.frame." + rule);
         };
     }

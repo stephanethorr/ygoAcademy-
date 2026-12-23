@@ -168,13 +168,15 @@ public final class AcademyScreen extends BaseScreen {
 
     private void initTeams() {
         initTargets(false);
-        int rx = rightX(), rw = rightW(), quarter = (rw - 9) / 4, third = (rw - 6) / 3, half = (rw - 3) / 2;
+        int rx = rightX(), rw = rightW(), quarter = (rw - 9) / 4, half = (rw - 3) / 2;
+        List<Choice> arrivals = new ArrayList<>();
         for (Dorm d : Dorm.values()) {
             button(rx + d.ordinal() * (quarter + 3), top + 14, quarter, dormName(d), Ui.color(d), false, targetPlayer != null,
                     () -> command("equipe changer " + targetPlayer + " " + d.command()));
-            button(rx + d.ordinal() * (third + 3), top + 54, third, dormName(d), Ui.color(d), view.getAsJsonArray("places").contains(new com.google.gson.JsonPrimitive(d.name())),
-                    true, () -> command("dortoir set " + d.command()));
+            arrivals.add(new Choice(dormName(d), Ui.color(d), view.getAsJsonArray("places").contains(new com.google.gson.JsonPrimitive(d.name())), () -> command("dortoir set " + d.command())));
         }
+        arrivals.add(new Choice(tr("ui.tab.tournament"), 0xFF7FB8FF, view.get("arena").getAsBoolean(), () -> command("tournoi set")));
+        row(rx, top + 54, rw, arrivals);
         button(rx + 3 * (quarter + 3), top + 14, quarter, tr("ui.remove"), 0xFF8890A8, false, targetPlayer != null, () -> command("equipe retirer " + targetPlayer));
         confirmButton(rx, top + 94, half, "ui.distribute", "repartir confirmer");
         confirmButton(rx + half + 3, top + 94, half, "ui.reset", "equipe reinitialiser confirmer");

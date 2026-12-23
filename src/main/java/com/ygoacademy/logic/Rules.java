@@ -12,9 +12,12 @@ import com.ygocraft.engine.card.SpellType;
 import com.ygocraft.engine.card.TrapType;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.LongFunction;
 
@@ -23,11 +26,15 @@ import java.util.function.LongFunction;
  *
  * @param banned catégories interdites, parmi {@link #CATEGORIES}, {@link #ATTRIBUTES} et {@link #RACES}
  * @param ranges {@code atk}, {@code def}, {@code level}, {@code main} : bornes comprises, {@link #NONE} = pas de borne
+ * @param cards  banlist personnalisée : carte → exemplaires permis (0, 1 ou 2)
  * @param lp     LP de départ, 0 = ceux du serveur
  * @param bestOf 1 ou 3 manches
+ * @param banlist celle du serveur, {@code cards}, ou les deux
  */
-public record Rules(Set<String> banned, Range atk, Range def, Range level, Range main, Set<Long> bannedCards, int lp, int bestOf) {
-    public static final int NONE = -1, MAX_BANNED_CARDS = 500, MAX_LP = 99_999;
+public record Rules(Set<String> banned, Range atk, Range def, Range level, Range main, Map<Long, Integer> cards, int lp, int bestOf, Banlist banlist) {
+    public enum Banlist { SERVER, CUSTOM, BOTH }
+
+    public static final int NONE = -1, MAX_CARDS = 500, MAX_LP = 99_999;
     public static final List<String> CATEGORIES = List.of("fusion", "ritual", "synchro", "xyz", "link", "pendulum", "effect", "normal",
             "spell", "spell_normal", "spell_quick_play", "spell_continuous", "spell_equip", "spell_field", "spell_ritual",
             "trap", "trap_normal", "trap_continuous", "trap_counter");
@@ -38,14 +45,15 @@ public record Rules(Set<String> banned, Range atk, Range def, Range level, Range
         boolean allows(int v) { return (min == NONE || v >= min) && (max == NONE || v <= max); }
     }
 
-    /** Carte refusée et pourquoi ({@code reason} = catégorie, « atk », « def », « level » ou « card ») ; {@code cardId} 0 = taille du deck. */
+    /** Carte refusée et pourquoi ({@code reason} = catégorie, « atk », « def », « level », « card » ou « card_1 » / « card_2 » exemplaires) ; {@code cardId} 0 = taille du deck. */
     public record Problem(long cardId, String reason) {}
 
     public Rules {
         if (bestOf != 1 && bestOf != 3) throw new IllegalArgumentException("bestOf");
         if (lp < 0 || lp > MAX_LP) throw new IllegalArgumentException("lp");
         banned = Set.copyOf(banned);
-        bannedCards = Set.copyOf(bannedCards);
+        cards = Map.copyOf(cards);
+        if (cards.values().stream().anyMatch(n -> n < 0 || n > 2)) throw new IllegalArgumentException("cards");
     }
 
     private static List<String> names(String prefix, Enum<?>[] values) {
@@ -54,9 +62,8 @@ public record Rules(Set<String> banned, Range atk, Range def, Range level, Range
 
     private static String lower(Enum<?> e) { return e.name().toLowerCase(java.util.Locale.ROOT); }
 
-    /** Raison du refus de cette carte, ou {@code null}. */
+    /** Raison du refus de cette carte, hors banlist, ou {@code null}. */
     public String refusal(CardData c) {
-        if (bannedCards.contains(c.id())) return "card";
         List<String> is = new ArrayList<>();
         MonsterData m = c.monster();
         if (c.isMonster()) {
@@ -77,26 +84,35 @@ public record Rules(Set<String> banned, Range atk, Range def, Range level, Range
     }
 
     /** Tout ce qui ne va pas dans ce deck (le Side Deck ne sert pas en tournoi). Vide = accepté. */
-    public List<Problem> check(Deck deck, LongFunction<CardData> cards) {
+    public List<Problem> check(Deck deck, LongFunction<CardData> catalog) {
         List<Problem> out = new ArrayList<>();
         if (!main.allows(deck.main().size())) out.add(new Problem(0, "main"));
-        Set<Long> ids = new LinkedHashSet<>(deck.main());
-        ids.addAll(deck.extra());
-        for (long id : ids) {
-            CardData c = cards.apply(id);
-            String why = c == null ? "card" : refusal(c);
+        // plusieurs illustrations d'une carte comptent ensemble : tout se compare par c.id()
+        Map<Long, Integer> limits = new HashMap<>(), copies = new LinkedHashMap<>();
+        if (banlist != Banlist.SERVER) cards.forEach((id, n) -> { if (catalog.apply(id) != null) limits.merge(catalog.apply(id).id(), n, Math::min); });
+        for (List<Long> part : List.of(deck.main(), deck.extra()))
+            for (long id : part) {
+                CardData c = catalog.apply(id);
+                if (c != null) copies.merge(c.id(), 1, Integer::sum);
+                else if (!out.contains(new Problem(id, "card"))) out.add(new Problem(id, "card"));
+            }
+        copies.forEach((id, n) -> {
+            int limit = limits.getOrDefault(id, Integer.MAX_VALUE);
+            String why = n > limit ? limit == 0 ? "card" : "card_" + limit : refusal(catalog.apply(id));
             if (why != null) out.add(new Problem(id, why));
-        }
+        });
         return out;
     }
 
     public JsonObject toJson() {
         JsonObject o = new JsonObject();
-        JsonArray b = new JsonArray(), c = new JsonArray();
+        JsonArray b = new JsonArray();
+        JsonObject c = new JsonObject();
         new TreeSet<>(banned).forEach(b::add);
-        new TreeSet<>(bannedCards).forEach(c::add);
+        new TreeMap<>(cards).forEach((id, n) -> c.addProperty(Long.toString(id), n));
         o.add("banned", b);
-        o.add("cards", c);
+        o.add("limits", c);
+        o.addProperty("banlist", banlist.name());
         write(o, "atk", atk);
         write(o, "def", def);
         write(o, "level", level);
@@ -121,11 +137,13 @@ public record Rules(Set<String> banned, Range atk, Range def, Range level, Range
             if (!CATEGORIES.contains(s) && !ATTRIBUTES.contains(s) && !RACES.contains(s)) throw new IllegalArgumentException(s);
             banned.add(s);
         }
-        Set<Long> cards = new TreeSet<>();
-        for (var e : o.getAsJsonArray("cards")) cards.add(e.getAsLong());
-        if (cards.size() > MAX_BANNED_CARDS) throw new IllegalArgumentException("too many cards");
+        Map<Long, Integer> cards = new HashMap<>();
+        if (o.has("limits")) o.getAsJsonObject("limits").entrySet().forEach(e -> cards.put(Long.parseLong(e.getKey()), e.getValue().getAsInt()));
+        else for (var e : o.getAsJsonArray("cards")) cards.put(e.getAsLong(), 0);          // sauvegardes d'avant le choix de la banlist
+        if (cards.size() > MAX_CARDS) throw new IllegalArgumentException("too many cards");
         return new Rules(banned, read(o, "atk"), read(o, "def"), read(o, "level"), read(o, "main"), cards,
-                o.get("lp").getAsInt(), o.get("best_of").getAsInt());
+                o.get("lp").getAsInt(), o.get("best_of").getAsInt(),
+                o.has("banlist") ? Banlist.valueOf(o.get("banlist").getAsString()) : Banlist.BOTH);
     }
 
     private static Range read(JsonObject o, String key) {

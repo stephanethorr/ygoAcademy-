@@ -7,9 +7,11 @@ import com.google.gson.JsonObject;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
 /** Tout ce que l'add-on sauvegarde, en un seul fichier. Thread serveur uniquement. */
 public final class AcademyState {
@@ -25,6 +27,9 @@ public final class AcademyState {
     public final List<Gift> gifts = new ArrayList<>();
     /** Tournoi en cours, ou le dernier terminé ; {@code null} s'il n'y en a pas. */
     public Tournament tournament;
+    /** Lieu du tournoi, {@code null} si non défini, et où était chaque joueur avant d'y être téléporté. */
+    public Place arena;
+    public final Map<UUID, Place> returns = new HashMap<>();
     /** Jeux de règles enregistrés, par nom. */
     public final Map<String, Rules> presets = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
@@ -61,6 +66,10 @@ public final class AcademyState {
         o.add("holograms", holos);
         o.add("gifts", pending);
         if (tournament != null) o.add("tournament", tournament.toJson());
+        if (arena != null) o.add("arena", arena.toJson());
+        JsonObject back = new JsonObject();
+        returns.forEach((u, p) -> back.add(u.toString(), p.toJson()));
+        o.add("returns", back);
         JsonObject rules = new JsonObject();
         presets.forEach((name, l) -> rules.add(name, l.toJson()));
         o.add("presets", rules);
@@ -79,6 +88,8 @@ public final class AcademyState {
         }
         for (JsonElement e : o.getAsJsonArray("gifts")) s.gifts.add(Gift.fromJson(e.getAsJsonObject()));
         if (o.has("tournament")) s.tournament = Tournament.fromJson(o.getAsJsonObject("tournament"));
+        if (o.has("arena")) s.arena = Place.fromJson(o.getAsJsonObject("arena"));
+        if (o.has("returns")) o.getAsJsonObject("returns").entrySet().forEach(e -> s.returns.put(UUID.fromString(e.getKey()), Place.fromJson(e.getValue().getAsJsonObject())));
         if (o.has("presets")) o.getAsJsonObject("presets").entrySet().forEach(e -> s.presets.put(e.getKey(), Rules.fromJson(e.getValue().getAsJsonObject())));
         return s;
     }

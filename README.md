@@ -16,6 +16,8 @@ Mets-le dans le dossier `mods`, à côté de `ygocraft.jar` et de Fabric API, su
 | `/academie dortoir` | Téléporte au dortoir de sa couleur |
 | `/academie tournoi` | Ouvre le tournoi : règles, récompenses, inscrits, arbre |
 | `/academie tournoi inscription` / `desinscription` | S'inscrire (le deck actif est vérifié) ou se retirer |
+| `/academie tournoi aller` | Rejoindre le lieu du tournoi (inscrits) |
+| `/academie tournoi retour` | Revenir où on était avant d'être téléporté au tournoi |
 | `/academie tournoi abandonner` | Abandonner : l'adversaire gagne |
 
 ## Pour les opérateurs
@@ -42,7 +44,9 @@ Presque tout se fait aussi avec la souris dans `/academie`. `<couleur>` = `rouge
 | `/academie hologramme creer <total\|semaine\|jour>` | Classement flottant à ta position |
 | `/academie hologramme lister` | Liste les hologrammes |
 | `/academie hologramme deplacer\|supprimer <numéro>` | Déplace à ta position, ou supprime |
-| `/academie tournoi lancer` | Ferme les inscriptions et tire l'arbre au sort |
+| `/academie tournoi set` | Enregistre ta position comme lieu du tournoi |
+| `/academie tournoi lancer` | Ferme les inscriptions, tire l'arbre au sort et téléporte les inscrits au lieu du tournoi |
+| `/academie tournoi rassembler` | Rappelle au lieu du tournoi les joueurs encore en course |
 | `/academie tournoi gagnant <joueur>` | Donne ou corrige la victoire de son dernier match |
 | `/academie tournoi forfait <joueur>` | Déclare un joueur forfait |
 | `/academie tournoi annuler confirmer` | Supprime le tournoi, sans récompense |
@@ -55,10 +59,15 @@ Un joueur absent reçoit son argent et ses cartes à sa prochaine connexion. Un 
 1. Un opérateur ouvre `/academie` → Tournoi → **Créer un tournoi** : nom, manches, cartes interdites, bornes, récompenses.
    Un jeu de règles s'enregistre et se recharge en un clic.
 2. Les joueurs s'inscrivent, puis l'opérateur clique sur **Lancer**.
+   Si un lieu est défini, les inscrits y sont téléportés. Éliminé, ou à la fin, chacun reçoit un lien pour revenir où il était ;
+   rien n'est forcé, et on peut repartir plus tôt avec `/academie tournoi retour`.
 3. Chaque joueur voit son adversaire et le défie en duel normalement (Table ou Duel Disk). Les decks sont revérifiés au début du
    duel et le résultat entre tout seul dans l'arbre. Deck non conforme : le duel ne compte pas.
 4. Match nul : à rejouer, puis tirage au sort après deux nuls de suite. Joueur attendu mais absent : forfait après 5 minutes.
 5. À la fin, les récompenses partent toutes seules.
+
+Banlist, au choix : celle du **serveur**, une **personnalisée** (cartes interdites, limitées à 1 ou à 2), ou **les deux**. Tant que
+YGOCraft n'a pas livré le besoin B7, celle du serveur s'ajoute toujours.
 
 Dans les champs de cartes, on peut taper un nom ou coller plusieurs numéros.
 

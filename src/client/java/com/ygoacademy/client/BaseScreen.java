@@ -166,7 +166,10 @@ abstract class BaseScreen extends Screen {
      * Liste à choix multiples : cartes (recherche par nom, ou plusieurs numéros d'un coup) ou extensions. Champ vide : les choix déjà faits
      * viennent en tête.
      */
-    void picker(boolean cards, int px, int py, int pw, int pBottom, Map<String, String> chosen) {
+    void picker(boolean cards, int px, int py, int pw, int pBottom, Map<String, String> chosen) { picker(cards, px, py, pw, pBottom, chosen, null); }
+
+    /** @param limits banlist : chaque clic passe de interdite à limitée à 1, puis à 2, puis libre ; {@code null} = simple choix */
+    void picker(boolean cards, int px, int py, int pw, int pBottom, Map<String, String> chosen, Map<String, Integer> limits) {
         if (cards && !cardsAsked) { cardsAsked = true; request("cards", cardFilter); }
         if (!cards && sets == null) { sets = new LinkedHashMap<>(); request("sets", ""); }
         String filter = cards ? cardFilter : setFilter;
@@ -181,15 +184,24 @@ abstract class BaseScreen extends Screen {
             if (cards) { cardFilter = s; request("cards", s); } else setFilter = s;
             refresh();
         });
-        if (addAll) button(px + pw - aw + 3, py, aw - 3, tr("ui.all_n", found.size()), Ui.GOLD, false, true, () -> { chosen.putAll(found); refresh(); });
+        if (addAll) button(px + pw - aw + 3, py, aw - 3, tr("ui.all_n", found.size()), Ui.GOLD, false, true, () -> {
+            chosen.putAll(found);
+            if (limits != null) found.keySet().forEach(id -> limits.putIfAbsent(id, 0));
+            refresh();
+        });
         int listTop = py + BTN + 3, visible = Math.max(0, (pBottom - listTop + 2) / (BTN + 2));
         pickerScroll = Math.clamp(pickerScroll, 0, Math.max(0, list.size() - visible));
         List<Map.Entry<String, String>> entries = List.copyOf(list.entrySet());
         for (int i = 0; i < Math.min(visible, entries.size()); i++) {
             var e = entries.get(pickerScroll + i);
             boolean on = chosen.containsKey(e.getKey());
-            button(px, listTop + i * (BTN + 2), pw, Component.literal((on ? "✔ " : "") + e.getValue()), cards ? 0xFFB98A5A : 0xFF9A7BD8, on, true, () -> {
-                if (on) chosen.remove(e.getKey()); else chosen.put(e.getKey(), e.getValue());
+            int limit = on && limits != null ? limits.get(e.getKey()) : -1;
+            String mark = !on ? "" : limit < 0 ? "✔ " : limit == 0 ? "✕ " : limit + " max · ";
+            int color = limit == 0 ? 0xFFFF5555 : limit == 1 ? 0xFFFF9A3D : limit == 2 ? 0xFFE8D040 : cards ? 0xFFB98A5A : 0xFF9A7BD8;
+            button(px, listTop + i * (BTN + 2), pw, Component.literal(mark + e.getValue()), color, on, true, () -> {
+                if (limits != null && !on) limits.put(e.getKey(), 0);
+                if (limit == 0 || limit == 1) limits.put(e.getKey(), limit + 1);
+                else if (on) chosen.remove(e.getKey()); else chosen.put(e.getKey(), e.getValue());
                 refresh();
             });
         }

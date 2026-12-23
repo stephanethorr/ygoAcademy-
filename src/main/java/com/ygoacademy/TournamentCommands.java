@@ -56,6 +56,21 @@ final class TournamentCommands {
                     return tr("tournament.unregistered");
                 })))
                 .then(literal("abandonner").executes(ctx -> run(ctx, c -> forfeit(c.getSource().getPlayerOrException().getUUID()))))
+                .then(literal("aller").executes(ctx -> run(ctx, c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    if (!tournament().players().contains(p.getUUID())) throw error("tournament.error.not_registered");
+                    return result(Arena.bring(p), "arena.arrived");
+                })))
+                .then(literal("retour").executes(ctx -> run(ctx, c -> result(Arena.back(c.getSource().getPlayerOrException()), "arena.returned"))))
+                .then(admin("set").executes(ctx -> run(ctx, c -> {
+                    AcademyStore.state().arena = Dorms.placeOf(c.getSource().getPlayerOrException());
+                    AcademyStore.changed();
+                    return tr("arena.set");
+                })))
+                .then(admin("rassembler").executes(ctx -> run(ctx, c -> {
+                    if (AcademyStore.state().arena == null) throw error("arena.error.not_set");
+                    return tr("arena.gathered", Arena.gather(c.getSource().getServer(), tournament()));
+                })))
                 .then(admin("creer").then(argument("tournoi", StringArgumentType.greedyString()).executes(ctx -> run(ctx, TournamentCommands::create))))
                 .then(admin("lancer").executes(ctx -> run(ctx, c -> {
                     Tournament t = tournament();
@@ -63,6 +78,7 @@ final class TournamentCommands {
                     if (t.players().size() < 2) throw error("tournament.error.too_few");
                     Tournaments.everyone(tr("tournament.started", t.name(), t.players().size()));
                     Tournaments.change(() -> t.start(new SplittableRandom()));
+                    Arena.gather(c.getSource().getServer(), t);
                     return tr("tournament.launched");
                 })))
                 .then(admin("gagnant").then(player().executes(ctx -> run(ctx, c -> {
@@ -82,6 +98,7 @@ final class TournamentCommands {
                             Component done = tr("tournament.cancelled", tournament().name());
                             AcademyStore.state().tournament = null;
                             AcademyStore.changed();
+                            c.getSource().getServer().getPlayerList().getPlayers().forEach(Arena::offerReturn);
                             return done;
                         }))))
                 .then(admin("regles")
@@ -107,6 +124,11 @@ final class TournamentCommands {
                                     AcademyStore.changed();
                                     return tr("tournament.preset_deleted", name);
                                 })))));
+    }
+
+    private static Component result(Component error, String done) throws CommandSyntaxException {
+        if (error != null) throw new SimpleCommandExceptionType(error).create();
+        return tr(done);
     }
 
     private static JsonObject json(CommandContext<CommandSourceStack> c, String argument) {

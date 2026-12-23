@@ -108,6 +108,11 @@ public final class Tournament {
         return rounds.reversed().stream().flatMap(List::stream).filter(m -> m.has(p)).findFirst();
     }
 
+    /** Toujours en course : ni éliminé, ni forfait. */
+    public boolean active(UUID p) {
+        return players.contains(p) && !out.contains(p) && (!started() || lastMatch(p).filter(m -> m.winner == null || m.winner.equals(p)).isPresent());
+    }
+
     /** Match à jouer entre ces deux joueurs. */
     public Optional<Match> between(UUID p, UUID q) { return lastMatch(p).filter(m -> m.playable() && m.has(q)); }
 
