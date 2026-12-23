@@ -30,11 +30,16 @@ final class Arena {
         ServerLevel level = arena == null ? null : Dorms.level(player.level().getServer(), arena);
         if (level == null) return Component.translatable("ygoacademy.arena.error.not_set");
         if (Dorms.dueling(player.getUUID())) return Component.translatable("ygoacademy.dorm.error.dueling");
+        move(player, level, arena);
+        return null;
+    }
+
+    /** Téléporte en retenant d'où le joueur venait, pour le retour. */
+    static void move(ServerPlayer player, ServerLevel level, Place arena) {
         boolean onSite = player.level() == level && player.distanceToSqr(arena.x(), arena.y(), arena.z()) < ON_SITE * ON_SITE;
         if (!onSite || !state().returns.containsKey(player.getUUID())) state().returns.put(player.getUUID(), Dorms.placeOf(player));
         AcademyStore.changed();
         Dorms.teleport(player, level, arena);
-        return null;
     }
 
     /** @return l'erreur à afficher, ou {@code null} si le joueur est revenu où il était */

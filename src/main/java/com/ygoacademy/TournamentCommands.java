@@ -68,6 +68,9 @@ final class TournamentCommands {
                     if (!tournament().players().contains(p.getUUID())) throw error("tournament.error.not_registered");
                     return result(Arena.bring(p), "arena.arrived");
                 })))
+                .then(literal("regarder").then(player()
+                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(Tournaments.watchable(), b))
+                        .executes(ctx -> run(ctx, c -> result(Tournaments.watch(c.getSource().getPlayerOrException(), readPlayer(c).player()), "watch.started")))))
                 .then(literal("retour").executes(ctx -> run(ctx, c -> result(Arena.back(c.getSource().getPlayerOrException()), "arena.returned"))))
                 .then(admin("set").executes(ctx -> run(ctx, c -> {
                     AcademyStore.state().arena = Dorms.placeOf(c.getSource().getPlayerOrException());

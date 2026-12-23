@@ -143,6 +143,7 @@ final class TournamentSteps {
                 .toString().equals("ygocraft:sealed_booster")).mapToInt(net.minecraft.world.item.ItemStack::getCount).sum() == 2, 200);
         duoDuel(ctx, world, rival);
         schedules(ctx, world, rival);
+        watching(ctx, world, rival);
         server.runOnServer(s -> s.getPlayerList().remove(s.getPlayerList().getPlayer(rival)));
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
     }
@@ -181,10 +182,12 @@ final class TournamentSteps {
             var start = p.next();
             com.ygoacademy.Tournaments.schedules(start.minusMinutes(15));
             check(current().name().equals("Tournoi du soir") && start.equals(current().autoStart()), "inscriptions ouvertes");
+            check(tab(s).contains("inscriptions ouvertes") && tab(s).contains("Lancement le"), "liste Tab : " + tab(s));
             check(planned.get(1).next().equals(start.plusDays(1)), "reprogrammé le lendemain");
             current().register(player(s).getUUID());
             current().register(rival);
             com.ygoacademy.Tournaments.schedules(start);
+            check(tab(s).contains("en cours") && tab(s).contains("Prévu"), "liste Tab : " + tab(s));
             check(current().started(), "lancé à l'heure");
             com.ygoacademy.Tournaments.schedules(start.plusDays(1).minusMinutes(1));
             check(current().started() && planned.get(1).next().equals(start.plusDays(2)), "sauté : un tournoi est en cours");
@@ -197,6 +200,53 @@ final class TournamentSteps {
             AcademyStore.changed();
         });
     }
+
+    /** Le vrai client, hors tournoi, regarde de loin un duel entre deux autres joueurs. */
+    private static void watching(ClientGameTestContext ctx, TestSingleplayerContext world, UUID rival) {
+        var server = world.getServer();
+        UUID other = new UUID(9, 12);
+        var before = new Tournament[1];
+        server.runOnServer(s -> join(s, other, "Autre"));
+        server.waitFor(s -> YgoApi.get().onlineProfile(other).isPresent(), 400);
+        server.runOnServer(s -> {
+            before[0] = current();
+            var rules = new Rules(java.util.Set.of(), Rules.Range.ANY, Rules.Range.ANY, Rules.Range.ANY, Rules.Range.ANY, java.util.Map.of(), 0, 1, Rules.Banlist.SERVER);
+            check(AcademyClientTest.run(s, true, "tournoi creer " + new Tournament("Public", rules, List.of()).toJson()), "créer");
+            deck(rival, main(40), List.of());
+            deck(other, main(40), List.of());
+            current().register(rival);
+            current().register(other);
+            check(!AcademyClientTest.run(s, false, "tournoi regarder Rival"), "aucun duel à regarder");
+            check(AcademyClientTest.run(s, true, "tournoi lancer"), "lancer");
+        });
+        server.waitFor(s -> YgoApi.get().isDueling(rival), 300);
+        ctx.waitTicks(30);
+        double x = server.computeOnServer(s -> {
+            var viewer = player(s);
+            viewer.teleportTo(viewer.getX() + 200, viewer.getY(), viewer.getZ());
+            return viewer.getX();
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        ctx.runOnClient(mc -> mc.options.keyPlayerList.setDown(true));
+        ctx.waitTicks(10);
+        ctx.takeScreenshot("tournoi_tab");
+        ctx.runOnClient(mc -> mc.options.keyPlayerList.setDown(false));
+        server.runOnServer(s -> check(AcademyClientTest.run(s, false, "tournoi regarder Rival"), "regarder"));
+        ctx.waitTicks(30);
+        ctx.takeScreenshot("tournoi_spectateur");
+        server.runOnServer(s -> {
+            var viewer = player(s);
+            check(Math.abs(viewer.getX() - x) > 100, "amené près du duel");
+            check(DuelManager.get().duelIdOf(viewer.getUUID()) != null && !YgoApi.get().isDueling(viewer.getUUID()), "spectateur");
+            check(AcademyClientTest.run(s, true, "tournoi annuler confirmer"), "annuler");
+            AcademyStore.state().tournament = before[0];
+            AcademyStore.changed();
+            s.getPlayerList().remove(s.getPlayerList().getPlayer(other));
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+    }
+
+    private static String tab(MinecraftServer s) { return com.ygoacademy.Tournaments.tabText().getString(); }
 
     /** Un joueur fictif connecté ; il répond aux contrôles de présence, sinon le serveur le déconnecte. */
     private static void join(MinecraftServer s, UUID id, String name) {

@@ -15,12 +15,14 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,10 +48,11 @@ public final class Tournaments {
 
     static void init() {
         ServerLifecycleEvents.SERVER_STARTED.register(s -> server = s);
-        ServerLifecycleEvents.SERVER_STOPPED.register(s -> { server = null; duels.clear(); ready.clear(); absent.clear(); });
-        ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) { schedules(now()); checkAbsences(); launchDuels(); } });
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> { server = null; duels.clear(); ready.clear(); absent.clear(); tabs.clear(); });
+        ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) { schedules(now()); checkAbsences(); launchDuels(); sendTabs(); } });
         ServerPlayConnectionEvents.JOIN.register((listener, sender, s) -> {
             UUID id = listener.getPlayer().getUUID();
+            tabs.remove(id);                                       // nouvel écran : à renvoyer
             if (current() == null || current().finished() || current().started() && !current().active(id)) Arena.offerReturn(listener.getPlayer());
             if (current() != null) current().lastMatch(id).filter(Tournament.Match::playable).ifPresent(m -> announce(current(), m, id));
         });
@@ -57,6 +60,67 @@ public final class Tournaments {
     }
 
     static Tournament current() { return AcademyStore.state().tournament; }
+
+    // ------------------------------------------------------------------ spectateurs
+
+    private static final int NEAR = 16;                             // bien en deçà de la portée des spectateurs de YGOCraft (32)
+
+    /** Les joueurs connectés qui disputent en ce moment un duel du tournoi. */
+    static List<String> watchable() {
+        Tournament t = current();
+        if (t == null) return List.of();
+        return duels.values().stream().flatMap(pair -> pair.stream().flatMap(e -> t.team(e).stream()))
+                .filter(Tournaments::online).map(AcademyStore.state().roster::name).toList();
+    }
+
+    /** Amène le spectateur près du duel puis lance la commande {@code /ygo spectate} de YGOCraft. @return l'erreur, ou {@code null} */
+    static Component watch(ServerPlayer viewer, UUID player) {
+        Tournament t = current();
+        if (Dorms.dueling(viewer.getUUID())) return Component.translatable("ygoacademy.dorm.error.dueling");
+        ServerPlayer duelist = server.getPlayerList().getPlayer(player);
+        if (t == null || duelist == null || duels.values().stream().noneMatch(pair -> pair.contains(t.entrant(player))))
+            return Component.translatable("ygoacademy.watch.error.no_duel");
+        if (viewer.level() != duelist.level() || viewer.distanceTo(duelist) > NEAR) {
+            Arena.move(viewer, duelist.level(), Dorms.placeOf(duelist));
+            Arena.offerReturn(viewer);
+        }
+        server.getCommands().performPrefixedCommand(viewer.createCommandSourceStack(), "ygo spectate " + duelist.getScoreboardName());
+        return null;
+    }
+
+    // ------------------------------------------------------------------ liste des joueurs (touche Tab)
+
+    private static final int TAB_LINES = 4;
+    private static final Map<UUID, Component> tabs = new HashMap<>();
+
+    /** Sous la liste des joueurs : tournoi en cours ou inscriptions, puis les prochains tournois programmés. */
+    public static Component tabText() {
+        var state = AcademyStore.state();
+        Tournament t = state.tournament;
+        List<Component> lines = new ArrayList<>();
+        if (t != null && !t.finished()) {
+            if (!t.started()) {
+                lines.add(Component.translatable("ygoacademy.tab.open", t.name(), t.players().size()).withStyle(ChatFormatting.GREEN));
+                if (t.autoStart() != null) lines.add(Component.translatable("ygoacademy.tab.starts", TIME.format(t.autoStart())));
+            } else {
+                lines.add(Component.translatable("ygoacademy.tab.running", t.name()).withStyle(ChatFormatting.GOLD));
+                duels.values().stream().limit(TAB_LINES)
+                        .forEach(pair -> lines.add(Component.literal("⚔ " + label(t, pair.get(0)) + " — " + label(t, pair.get(1)))));
+                if (!duels.isEmpty()) lines.add(Component.translatable("ygoacademy.tab.watch").withStyle(ChatFormatting.GRAY));
+            }
+        }
+        state.schedules.values().stream().sorted(Comparator.comparing(Schedule::next)).limit(TAB_LINES).forEach(p -> lines.add(
+                Component.translatable("ygoacademy.tab.planned", p.draft().get("name").getAsString(), TIME.format(p.next())).withStyle(ChatFormatting.AQUA)));
+        var out = Component.empty();
+        for (int i = 0; i < lines.size(); i++) out.append(i == 0 ? "\n" : "").append(lines.get(i)).append(i < lines.size() - 1 ? "\n" : "");
+        return out;
+    }
+
+    private static void sendTabs() {
+        Component text = tabText();
+        for (ServerPlayer p : server.getPlayerList().getPlayers())
+            if (!text.equals(tabs.put(p.getUUID(), text))) p.connection.send(new ClientboundTabListPacket(Component.empty(), text));
+    }
 
     // ------------------------------------------------------------------ programmation
 
