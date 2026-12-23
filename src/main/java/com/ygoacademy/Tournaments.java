@@ -5,6 +5,7 @@ import com.ygoacademy.logic.Gift;
 import com.ygoacademy.logic.Points;
 import com.ygoacademy.logic.Reward;
 import com.ygoacademy.logic.Rules;
+import com.ygoacademy.logic.Schedule;
 import com.ygoacademy.logic.Tournament;
 import com.ygocraft.core.deck.Deck;
 import com.ygocraft.mod.api.YgoApi;
@@ -17,6 +18,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,6 +33,7 @@ import java.util.UUID;
 public final class Tournaments {
     private Tournaments() {}
 
+    static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm");
     private static final int MAX_PROBLEMS = 10, REMIND_SECONDS = 60;
     private static final Set<String> REAL_DRAWS = Set.of("both_lp_zero", "special_win_both");
     /** Duels lancés pour le tournoi ; les autres ne comptent pas. */
@@ -43,7 +47,7 @@ public final class Tournaments {
     static void init() {
         ServerLifecycleEvents.SERVER_STARTED.register(s -> server = s);
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> { server = null; duels.clear(); ready.clear(); absent.clear(); });
-        ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) { checkAbsences(); launchDuels(); } });
+        ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) { schedules(now()); checkAbsences(); launchDuels(); } });
         ServerPlayConnectionEvents.JOIN.register((listener, sender, s) -> {
             UUID id = listener.getPlayer().getUUID();
             if (current() == null || current().finished() || current().started() && !current().active(id)) Arena.offerReturn(listener.getPlayer());
@@ -53,6 +57,54 @@ public final class Tournaments {
     }
 
     static Tournament current() { return AcademyStore.state().tournament; }
+
+    // ------------------------------------------------------------------ programmation
+
+    static LocalDateTime now() { return LocalDateTime.now(AcademyConfig.get().zone()); }
+
+    /** Ouvre les inscriptions des tournois programmés, puis les lance à l'heure dite. */
+    public static void schedules(LocalDateTime now) {
+        var state = AcademyStore.state();
+        Tournament t = state.tournament;
+        if (t != null && !t.started() && t.autoStart() != null && !now.isBefore(t.autoStart())) {
+            if (t.players().size() >= t.minPlayers()) begin(t);
+            else {
+                state.tournament = null;
+                AcademyStore.changed();
+                everyone(Component.translatable("ygoacademy.schedule.too_few", t.name()).withStyle(ChatFormatting.RED));
+            }
+        }
+        for (Schedule p : List.copyOf(state.schedules.values())) {
+            if (!p.due(now)) continue;
+            boolean free = state.tournament == null || state.tournament.finished(), once = p.repeat() == Schedule.Repeat.ONCE;
+            if (!free && once) continue;                                // attend que la place soit libre
+            boolean late = !once && now.isAfter(p.next());              // serveur éteint à l'heure dite : la fois suivante
+            Schedule following = p.following(now);
+            if (following == null) state.schedules.remove(p.id()); else state.schedules.put(p.id(), following);
+            AcademyStore.changed();
+            if (late) continue;
+            String name = p.draft().get("name").getAsString();
+            if (!free) {
+                everyone(Component.translatable("ygoacademy.schedule.skipped", name));
+                continue;
+            }
+            LocalDateTime start = p.next().isAfter(now) ? p.next() : now.plusMinutes(p.openMinutes());
+            state.tournament = Tournament.fromDraft(p.draft()).autoStart(start);
+            everyone(Component.translatable("ygoacademy.schedule.open", name, TIME.format(start)).withStyle(ChatFormatting.GOLD));
+        }
+    }
+
+    /** Tire l'arbre, prévient tout le monde et rassemble les joueurs. */
+    static void begin(Tournament t) {
+        change(() -> t.start(new SplittableRandom()).ifPresent(alone -> {
+            tell(alone, Component.translatable("ygoacademy.tournament.left_out"));
+            everyone(Component.translatable("ygoacademy.tournament.alone", AcademyStore.state().roster.name(alone)));
+        }));
+        everyone(Component.translatable("ygoacademy.tournament.started", t.name(), t.players().size()));
+        if (t.duo()) for (var m : t.rounds().getFirst())
+            everyone(Component.literal("• " + label(t, m.a()) + (m.b() == null ? "" : "  ⚔  " + label(t, m.b()))));
+        Arena.gather(server, t);
+    }
 
     // ------------------------------------------------------------------ duels
 

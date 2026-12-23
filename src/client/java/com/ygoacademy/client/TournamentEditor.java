@@ -6,10 +6,12 @@ import com.google.gson.JsonObject;
 import com.ygoacademy.RuleText;
 import com.ygoacademy.logic.Reward;
 import com.ygoacademy.logic.Rules;
+import com.ygoacademy.logic.Schedule;
 import com.ygoacademy.logic.Tournament;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
+import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -21,7 +23,7 @@ import java.util.TreeSet;
 
 /** Préparation d'un tournoi (opérateurs) : nom, règles, cartes interdites, récompenses. Le serveur revérifie tout. */
 public final class TournamentEditor extends BaseScreen {
-    public enum Page { GENERAL, CARDS, MONSTERS, BANNED, REWARDS }
+    public enum Page { GENERAL, CARDS, MONSTERS, BANNED, REWARDS, WHEN }
 
     private static final int BANNED = 0xFFFF5555, ALLOWED = 0xFF4FA06A, REWARD_ROW = 25;
 
@@ -31,6 +33,11 @@ public final class TournamentEditor extends BaseScreen {
     private int bestOf = 1, place = 1;
     private boolean dorm, created, duo, randomTeams = true;
     private Reward.Kind kind = Reward.Kind.MONEY;
+    /** « Quand » : {@code null} = tout de suite. */
+    private Schedule.Repeat repeat;
+    private DayOfWeek day;
+    private String time = "20:00", open = "15", date = "";
+    private Integer editing;                                       // numéro du programme modifié
     /** Bornes tapées : « atk_min » → « 1000 » ; vide = pas de borne. */
     private final Map<String, String> bounds = new HashMap<>();
     private final Set<String> banned = new TreeSet<>();
@@ -42,6 +49,24 @@ public final class TournamentEditor extends BaseScreen {
     TournamentEditor(AcademyScreen parent) {
         super(tr("ui.create_tournament"));
         this.parent = parent;
+    }
+
+    /** Reprend un tournoi programmé pour le modifier. */
+    TournamentEditor(AcademyScreen parent, JsonObject schedule) {
+        this(parent);
+        editing = schedule.get("id").getAsInt();
+        repeat = Schedule.Repeat.valueOf(schedule.get("repeat").getAsString());
+        day = schedule.has("day") ? DayOfWeek.valueOf(schedule.get("day").getAsString()) : null;
+        time = schedule.get("time").getAsString();
+        open = schedule.get("open").getAsString();
+        String next = schedule.get("next").getAsString();           // aaaa-mm-jjThh:mm
+        if (repeat == Schedule.Repeat.ONCE) date = next.substring(8, 10) + "/" + next.substring(5, 7);
+        JsonObject draft = schedule.getAsJsonObject("draft");
+        name = draft.get("name").getAsString();
+        duo = draft.has("duo") && draft.get("duo").getAsBoolean();
+        randomTeams = !duo || draft.get("random_teams").getAsBoolean();
+        fill(draft.getAsJsonObject("rules"));
+        draft.getAsJsonArray("rewards").forEach(r -> rewards.add(r.getAsJsonObject()));
     }
 
     @Override
@@ -102,6 +127,11 @@ public final class TournamentEditor extends BaseScreen {
     }
 
     private void load(JsonObject rules) {
+        fill(rules);
+        refresh();
+    }
+
+    private void fill(JsonObject rules) {
         banned.clear();
         rules.getAsJsonArray("banned").forEach(e -> banned.add(e.getAsString()));
         bannedCards.clear();
@@ -116,7 +146,6 @@ public final class TournamentEditor extends BaseScreen {
             }
         lp = rules.get("lp").getAsInt() == 0 ? "" : rules.get("lp").getAsString();
         bestOf = rules.get("best_of").getAsInt();
-        refresh();
     }
 
     private JsonObject named() {
@@ -133,8 +162,50 @@ public final class TournamentEditor extends BaseScreen {
         o.add("rewards", list);
         o.addProperty("duo", duo);
         o.addProperty("random_teams", randomTeams);
-        created = true;
-        command("tournoi creer " + o);
+        if (repeat == null) {
+            created = true;
+            command("tournoi creer " + o);
+            return;
+        }
+        JsonObject p = new JsonObject();
+        p.add("draft", o);
+        p.addProperty("repeat", repeat.name());
+        if (day != null) p.addProperty("day", day.name());
+        p.addProperty("time", time);
+        if (repeat == Schedule.Repeat.ONCE && !date.isEmpty()) p.addProperty("date", date);
+        p.addProperty("open", Integer.parseInt(open));
+        if (editing != null) p.addProperty("id", editing);
+        command("tournoi programmer " + p);
+        back();
+    }
+
+    private boolean whenValid() {
+        return repeat == null || time.matches("([01]\\d|2[0-3]):[0-5]\\d") && open.matches("[1-9]\\d{0,2}")
+                && (repeat != Schedule.Repeat.ONCE || date.matches("|(0?[1-9]|[12]\\d|3[01])/(0?[1-9]|1[0-2])"));
+    }
+
+    private void initWhen() {
+        List<Choice> when = new ArrayList<>();
+        if (editing == null) when.add(new Choice(tr("ui.when.now"), Ui.GOLD, repeat == null, () -> { repeat = null; refresh(); }));
+        for (Schedule.Repeat r : Schedule.Repeat.values())
+            when.add(new Choice(tr("ui.when." + r.name().toLowerCase(Locale.ROOT)), Ui.GOLD, repeat == r, () -> {
+                repeat = r;
+                if (r == Schedule.Repeat.WEEKLY && day == null) day = DayOfWeek.MONDAY;
+                refresh();
+            }));
+        row(x + PAD, top, w - 2 * PAD, when);
+        if (repeat == null) return;
+        int half = half(), lx = x + PAD;
+        box(lx, top + 32, half, tr("ui.time"), time, 5, s -> { time = s; refresh(); });
+        box(lx, top + 64, half, tr("ui.open_minutes"), open, 3, s -> { open = s; refresh(); });
+        if (repeat == Schedule.Repeat.ONCE) box(lx + half + 8, top + 32, half, tr("ui.date"), date, 5, s -> { date = s; refresh(); });
+        if (repeat != Schedule.Repeat.WEEKLY) return;
+        Component label = day == null ? tr("ui.day.next") : tr("ui.day." + day.name().toLowerCase(Locale.ROOT));
+        button(lx + half + 8, top + 32, half, label, Ui.GOLD, false, true, () -> {       // chaque clic : le jour suivant
+            if (day == null) day = DayOfWeek.MONDAY;
+            else day = day.plus(1);
+            refresh();
+        });
     }
 
     // ------------------------------------------------------------------ mise en page
@@ -151,9 +222,10 @@ public final class TournamentEditor extends BaseScreen {
             case MONSTERS -> initMonsters();
             case BANNED -> initBanlist();
             case REWARDS -> initRewards();
+            case WHEN -> initWhen();
         }
         button(x + PAD, y + 4, 52, tr("ui.back"), Ui.GOLD, false, true, this::back);
-        button(x + w - PAD - 52, y + 4, 52, tr("ui.create"), 0xFF55DD77, false, !name.isBlank() && valid(), this::create);
+        button(x + w - PAD - 68, y + 4, 68, tr(editing != null ? "ui.save" : repeat != null ? "ui.schedule" : "ui.create"), 0xFF55DD77, false, !name.isBlank() && valid() && whenValid(), this::create);
     }
 
     private int half() { return (w - 2 * PAD - 8) / 2; }
@@ -301,6 +373,12 @@ public final class TournamentEditor extends BaseScreen {
             }
             case BANNED -> g.text(font, banlist == Rules.Banlist.SERVER ? tr("ui.banlist_server_help") : tr("ui.banned_count", bannedCards.size()), lx, top + 21, Ui.GOLD, false);
             case REWARDS -> drawRewards(g);
+            case WHEN -> {
+                if (repeat == null) break;
+                label(g, "ui.time", lx, top + 21);
+                label(g, "ui.open_minutes", lx, top + 53);
+                if (repeat != Schedule.Repeat.DAILY) label(g, repeat == Schedule.Repeat.ONCE ? "ui.date" : "ui.day", lx + half() + 8, top + 21);
+            }
         }
         drawFooter(g, tr("ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);

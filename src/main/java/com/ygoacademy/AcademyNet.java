@@ -8,6 +8,7 @@ import com.ygoacademy.logic.Period;
 import com.ygoacademy.logic.Points;
 import com.ygoacademy.logic.Reward;
 import com.ygoacademy.logic.Rules;
+import com.ygoacademy.logic.Schedule;
 import com.ygoacademy.logic.Tournament;
 import com.ygocraft.core.booster.BoosterDefinition;
 import com.ygocraft.engine.card.CardData;
@@ -120,6 +121,9 @@ public final class AcademyNet {
             JsonObject presets = new JsonObject();
             s.presets.forEach((name, rules) -> presets.add(name, withCardNames(rules)));
             o.add("presets", presets);
+            JsonArray schedules = new JsonArray();
+            s.schedules.values().forEach(p -> schedules.add(schedule(p)));
+            o.add("schedules", schedules);
             JsonArray players = new JsonArray(), holograms = new JsonArray(), places = new JsonArray();
             s.roster.knownNames().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(name -> {
                 JsonObject e = new JsonObject();
@@ -142,6 +146,15 @@ public final class AcademyNet {
         return o;
     }
 
+    /** Le programme, avec en plus les noms des cartes et boosters pour pouvoir le modifier à l'écran. */
+    private static JsonObject schedule(Schedule p) {
+        JsonObject o = p.toJson().deepCopy(), draft = o.getAsJsonObject("draft");
+        draft.add("rules", withCardNames(Rules.fromJson(draft.getAsJsonObject("rules"))));
+        for (var e : draft.getAsJsonArray("rewards")) e.getAsJsonObject().addProperty("label", label(Reward.fromJson(e.getAsJsonObject())));
+        o.addProperty("when", Tournaments.TIME.format(p.next()));
+        return o;
+    }
+
     private static JsonObject tournament(AcademyState s, ServerPlayer viewer) {
         Tournament t = s.tournament;
         JsonObject o = new JsonObject();
@@ -149,6 +162,7 @@ public final class AcademyNet {
         o.addProperty("started", t.started());
         o.addProperty("registered", t.players().contains(viewer.getUUID()));
         o.addProperty("playing", t.started() && !t.finished() && t.active(viewer.getUUID()));
+        if (t.autoStart() != null && !t.started()) o.addProperty("auto_start", Tournaments.TIME.format(t.autoStart()));
         o.addProperty("duo", t.duo());
         o.addProperty("random_teams", t.randomTeams());
         o.addProperty("count", t.players().size());

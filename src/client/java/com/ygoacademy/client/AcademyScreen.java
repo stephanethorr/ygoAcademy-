@@ -53,6 +53,9 @@ public final class AcademyScreen extends BaseScreen {
 
     JsonObject view() { return view; }
 
+    /** Modifie un tournoi programmé. */
+    void openEditor(com.google.gson.JsonObject schedule) { minecraft.gui.setScreen(new TournamentEditor(this, schedule)); }
+
     void openEditor() {
         if (editor == null) editor = new TournamentEditor(this);
         minecraft.gui.setScreen(editor);

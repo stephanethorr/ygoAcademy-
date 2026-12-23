@@ -1,6 +1,6 @@
 # Ce que YGO Academy demande à YGOCraft
 
-## B8 (en attente) : duel 2 contre 2 organisé
+## B8 (codée dans `agent/api-tag`, pas encore publiée) : duel 2 contre 2 organisé
 
 Pour les tournois en 2v2. `DuelManager.startTag` existe mais n'est pas dans l'API, et il prend le deck actif (ou de prêt),
 les LP et la banlist du serveur.

@@ -33,6 +33,9 @@ public final class AcademyState {
     /** Jeux de règles enregistrés, par nom. */
     public final Map<String, Rules> presets = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
+    /** Tournois programmés, par numéro. */
+    public final Map<Integer, Schedule> schedules = new TreeMap<>();
+
     public AcademyState(LocalDate today) { this(new Roster(), new Points(today)); }
 
     private AcademyState(Roster roster, Points points) { this.roster = roster; this.points = points; }
@@ -73,6 +76,9 @@ public final class AcademyState {
         JsonObject rules = new JsonObject();
         presets.forEach((name, l) -> rules.add(name, l.toJson()));
         o.add("presets", rules);
+        JsonArray planned = new JsonArray();
+        schedules.values().forEach(p -> planned.add(p.toJson()));
+        o.add("schedules", planned);
         return o;
     }
 
@@ -91,6 +97,10 @@ public final class AcademyState {
         if (o.has("arena")) s.arena = Place.fromJson(o.getAsJsonObject("arena"));
         if (o.has("returns")) o.getAsJsonObject("returns").entrySet().forEach(e -> s.returns.put(UUID.fromString(e.getKey()), Place.fromJson(e.getValue().getAsJsonObject())));
         if (o.has("presets")) o.getAsJsonObject("presets").entrySet().forEach(e -> s.presets.put(e.getKey(), Rules.fromJson(e.getValue().getAsJsonObject())));
+        if (o.has("schedules")) for (JsonElement e : o.getAsJsonArray("schedules")) {
+            Schedule p = Schedule.fromJson(e.getAsJsonObject());
+            s.schedules.put(p.id(), p);
+        }
         return s;
     }
 }

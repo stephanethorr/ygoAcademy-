@@ -25,10 +25,8 @@ Les duels de tournoi, boosters et dons passent par l'API v2 de YGOCraft (`YgoApi
 
 Points donnés à un dortoir : une seule fois, sur la ligne « Dortoir », pas à chaque membre.
 
-## À faire : tournois 2v2 (attend B8 de YGOCraft, voir `BESOINS_YGOCRAFT.md`)
+## Branche `tournois-2v2` : prête, à fusionner dès que YGOCraft publie B8
 
-Décidé avec le propriétaire :
-- À la création : 1v1 ou 2v2, puis équipes aléatoires ou choisies (invitation acceptée par le partenaire).
-- Équipes figées au lancement du tournoi, jusqu'à la fin. L'arbre oppose des équipes ; « 1er » / « 2e » vont aux deux membres.
-- Équipes choisies : les inscrits sans partenaire sont mis ensemble au hasard ; s'il en reste un seul (nombre impair), il est
-  retiré automatiquement du tournoi et prévenu.
+Contient les tournois 2 contre 2 et les tournois programmés (une fois / jour / semaine), testés avec l'API de la branche
+`agent/api-tag` de YGOCraft. Quand le `dernier-build` de YGOCraft a `startTagDuel` : supprimer `libs/ygocraft.jar`, fusionner la
+branche dans `main`, attendre la CI. Le propriétaire aime les « règles enregistrées » : à garder.

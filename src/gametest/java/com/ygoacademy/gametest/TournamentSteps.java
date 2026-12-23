@@ -142,8 +142,60 @@ final class TournamentSteps {
         server.waitFor(s -> player(s).getInventory().getNonEquipmentItems().stream().filter(i -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(i.getItem())
                 .toString().equals("ygocraft:sealed_booster")).mapToInt(net.minecraft.world.item.ItemStack::getCount).sum() == 2, 200);
         duoDuel(ctx, world, rival);
+        schedules(ctx, world, rival);
         server.runOnServer(s -> s.getPlayerList().remove(s.getPlayerList().getPlayer(rival)));
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
+    }
+
+    /** Programmé chaque jour à l'écran, modifié, ouvert puis lancé à l'heure, et supprimé. */
+    private static void schedules(ClientGameTestContext ctx, TestSingleplayerContext world, UUID rival) {
+        var server = world.getServer();
+        var before = new Tournament[1];                            // remis à la fin : la suite du test le relit
+        server.runOnServer(s -> before[0] = current());
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        server.runOnServer(s -> check(AcademyClientTest.run(s, true, "tournoi"), "écran du tournoi"));
+        ctx.waitForScreen(AcademyScreen.class);
+        ctx.waitTicks(5);
+        press(ctx, "Créer un tournoi");
+        ctx.runOnClient(mc -> type(mc.gui.screen(), "Nom du tournoi", "Tournoi du soir"));
+        page(ctx, TournamentEditor.Page.WHEN);
+        press(ctx, "Chaque semaine");
+        shots(ctx, "quand");
+        press(ctx, "Programmer");
+        ctx.waitForScreen(AcademyScreen.class);
+        ctx.waitTicks(30);
+        press(ctx, "Programmés (1)");
+        shots(ctx, "programmes");
+        press(ctx, "Modifier");
+        page(ctx, TournamentEditor.Page.WHEN);
+        press(ctx, "Une fois");
+        shots(ctx, "une_fois");
+        press(ctx, "Chaque jour");
+        press(ctx, "Enregistrer");
+        ctx.waitForScreen(AcademyScreen.class);
+        ctx.waitTicks(30);
+        server.runOnServer(s -> {
+            var planned = AcademyStore.state().schedules;
+            var p = planned.get(1);
+            check(planned.size() == 1 && p.repeat() == com.ygoacademy.logic.Schedule.Repeat.DAILY, "modifié, pas en double");
+            var start = p.next();
+            com.ygoacademy.Tournaments.schedules(start.minusMinutes(15));
+            check(current().name().equals("Tournoi du soir") && start.equals(current().autoStart()), "inscriptions ouvertes");
+            check(planned.get(1).next().equals(start.plusDays(1)), "reprogrammé le lendemain");
+            current().register(player(s).getUUID());
+            current().register(rival);
+            com.ygoacademy.Tournaments.schedules(start);
+            check(current().started(), "lancé à l'heure");
+            com.ygoacademy.Tournaments.schedules(start.plusDays(1).minusMinutes(1));
+            check(current().started() && planned.get(1).next().equals(start.plusDays(2)), "sauté : un tournoi est en cours");
+            check(AcademyClientTest.run(s, true, "tournoi annuler confirmer"), "annuler");
+            com.ygoacademy.Tournaments.schedules(start.plusDays(2).minusMinutes(1));
+            com.ygoacademy.Tournaments.schedules(start.plusDays(2));
+            check(current() == null, "annulé faute d'inscrits");
+            check(AcademyClientTest.run(s, true, "tournoi programme supprimer 1") && planned.isEmpty(), "supprimé");
+            AcademyStore.state().tournament = before[0];
+            AcademyStore.changed();
+        });
     }
 
     /** Un joueur fictif connecté ; il répond aux contrôles de présence, sinon le serveur le déconnecte. */

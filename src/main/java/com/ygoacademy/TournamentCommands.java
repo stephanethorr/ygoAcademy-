@@ -2,6 +2,7 @@ package com.ygoacademy;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
@@ -10,6 +11,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.ygoacademy.logic.Reward;
 import com.ygoacademy.logic.Rules;
+import com.ygoacademy.logic.Schedule;
 import com.ygoacademy.logic.Tournament;
 import com.ygocraft.mod.api.YgoApi;
 import net.minecraft.commands.CommandSourceStack;
@@ -17,7 +19,9 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
-import java.util.SplittableRandom;
+import java.time.DayOfWeek;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -75,20 +79,19 @@ final class TournamentCommands {
                     return tr("arena.gathered", Arena.gather(c.getSource().getServer(), tournament()));
                 })))
                 .then(admin("creer").then(argument("tournoi", StringArgumentType.greedyString()).executes(ctx -> run(ctx, TournamentCommands::create))))
+                .then(admin("programmer").then(argument("tournoi", StringArgumentType.greedyString()).executes(ctx -> run(ctx, TournamentCommands::schedule))))
+                .then(admin("programme").then(literal("supprimer").then(argument("numero", IntegerArgumentType.integer(1))
+                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(AcademyStore.state().schedules.keySet().stream().map(String::valueOf), b))
+                        .executes(ctx -> run(ctx, c -> {
+                            if (AcademyStore.state().schedules.remove(IntegerArgumentType.getInteger(c, "numero")) == null) throw error("schedule.error.unknown");
+                            AcademyStore.changed();
+                            return tr("schedule.deleted");
+                        })))))
                 .then(admin("lancer").executes(ctx -> run(ctx, c -> {
                     Tournament t = tournament();
                     if (t.started()) throw error("tournament.error.started");
                     if (t.players().size() < t.minPlayers()) throw error("tournament.error.too_few", t.minPlayers());
-                    Tournaments.change(() -> t.start(new SplittableRandom()).ifPresent(alone -> {
-                        ServerPlayer p = c.getSource().getServer().getPlayerList().getPlayer(alone);
-                        if (p != null) p.sendSystemMessage(tr("tournament.left_out"));
-                        Tournaments.everyone(tr("tournament.alone", AcademyStore.state().roster.name(alone)));
-                    }));
-                    Tournaments.everyone(tr("tournament.started", t.name(), t.players().size()));
-                    if (t.duo()) for (var m : t.rounds().getFirst()) {
-                        Tournaments.everyone(Component.literal("• " + Tournaments.label(t, m.a()) + (m.b() == null ? "" : "  ⚔  " + Tournaments.label(t, m.b()))));
-                    }
-                    Arena.gather(c.getSource().getServer(), t);
+                    Tournaments.begin(t);
                     return tr("tournament.launched");
                 })))
                 .then(admin("gagnant").then(entrant().executes(ctx -> run(ctx, c -> {
@@ -182,19 +185,48 @@ final class TournamentCommands {
         Tournament old = AcademyStore.state().tournament;
         if (old != null && !old.finished()) throw error("tournament.error.exists", old.name());
         try {
-            Tournament t = Tournament.fromDraft(json(c, "tournoi"));
-            var cards = YgoApi.get().cards();
-            for (Reward r : t.rewards()) {
-                if (r.kind() == Reward.Kind.CARD) cards.find(Long.parseLong(r.ref())).orElseThrow();
-                if (r.kind() == Reward.Kind.BOOSTER) Gifts.booster(r.ref()).orElseThrow();
-            }
-            AcademyStore.state().tournament = t;
+            AcademyStore.state().tournament = checked(json(c, "tournoi"));
         } catch (RuntimeException e) {
             throw error("tournament.error.draft");
         }
         AcademyStore.changed();
         Tournaments.everyone(tr("tournament.open", Tournaments.current().name()));
         return tr("tournament.created");
+    }
+
+    /** @throws RuntimeException si le tournoi préparé à l'écran n'est pas valable */
+    private static Tournament checked(JsonObject draft) {
+        Tournament t = Tournament.fromDraft(draft);
+        var cards = YgoApi.get().cards();
+        for (Reward r : t.rewards()) {
+            if (r.kind() == Reward.Kind.CARD) cards.find(Long.parseLong(r.ref())).orElseThrow();
+            if (r.kind() == Reward.Kind.BOOSTER) Gifts.booster(r.ref()).orElseThrow();
+        }
+        return t;
+    }
+
+    /** Nouveau tournoi programmé, ou remplacement de celui dont le numéro est donné. */
+    private static Component schedule(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        var planned = AcademyStore.state().schedules;
+        Schedule p;
+        try {
+            JsonObject o = json(c, "tournoi"), draft = o.getAsJsonObject("draft");
+            checked(draft);
+            int id = o.has("id") ? o.get("id").getAsInt() : 1;
+            if (!o.has("id")) while (planned.containsKey(id)) id++;
+            if (!planned.containsKey(id) && (o.has("id") || planned.size() >= Schedule.MAX)) throw new IllegalArgumentException("id");
+            DayOfWeek day = o.has("day") ? DayOfWeek.valueOf(o.get("day").getAsString()) : null;
+            LocalTime time = LocalTime.parse(o.get("time").getAsString());
+            var repeat = Schedule.Repeat.valueOf(o.get("repeat").getAsString());
+            LocalDateTime next = repeat == Schedule.Repeat.ONCE && o.has("date") ? Schedule.on(Tournaments.now(), o.get("date").getAsString(), time)
+                    : Schedule.after(Tournaments.now(), repeat == Schedule.Repeat.WEEKLY ? day : null, time);
+            p = new Schedule(id, draft, repeat, day, time, o.get("open").getAsInt(), next);
+        } catch (RuntimeException e) {
+            throw error("tournament.error.draft");
+        }
+        planned.put(p.id(), p);
+        AcademyStore.changed();
+        return tr("schedule.saved", p.draft().get("name").getAsString(), Tournaments.TIME.format(p.next()));
     }
 
     private static Tournament tournament() throws CommandSyntaxException {

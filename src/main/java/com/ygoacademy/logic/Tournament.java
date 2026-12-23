@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -51,6 +52,7 @@ public final class Tournament {
     private final Map<UUID, UUID> teams = new LinkedHashMap<>();            // 2v2 : premier joueur → partenaire
     private final Map<UUID, UUID> invites = new LinkedHashMap<>();          // qui → qui il invite ; non sauvegardé
     private boolean duo, randomTeams;
+    private LocalDateTime autoStart;                                        // tournoi programmé
     private final List<List<Match>> rounds = new ArrayList<>();             // vide = inscriptions ouvertes
 
     public Tournament(String name, Rules rules, List<Reward> rewards) {
@@ -62,6 +64,8 @@ public final class Tournament {
     }
 
     public String name() { return name; }
+    public LocalDateTime autoStart() { return autoStart; }
+    public Tournament autoStart(LocalDateTime when) { autoStart = when; return this; }
     public boolean duo() { return duo; }
     public boolean randomTeams() { return randomTeams; }
     /** Choisi à la création. */
@@ -244,6 +248,7 @@ public final class Tournament {
         o.add("rewards", re);
         o.add("players", ids(players));
         o.add("out", ids(out));
+        if (autoStart != null) o.addProperty("auto_start", autoStart.toString());
         o.addProperty("duo", duo);
         o.addProperty("random_teams", randomTeams);
         JsonObject pairs = new JsonObject();
@@ -287,6 +292,7 @@ public final class Tournament {
         Tournament t = fromDraft(o);
         for (JsonElement e : o.getAsJsonArray("players")) t.players.add(UUID.fromString(e.getAsString()));
         for (JsonElement e : o.getAsJsonArray("out")) t.out.add(UUID.fromString(e.getAsString()));
+        if (o.has("auto_start")) t.autoStart = LocalDateTime.parse(o.get("auto_start").getAsString());
         if (o.has("teams")) o.getAsJsonObject("teams").entrySet().forEach(e -> t.teams.put(UUID.fromString(e.getKey()), UUID.fromString(e.getValue().getAsString())));
         for (JsonElement round : o.getAsJsonArray("rounds")) {
             List<Match> ro = new ArrayList<>();

@@ -109,6 +109,23 @@ class TournamentTest {
         assertFalse(t.teamed(id(1)));
     }
 
+    @Test void schedulesFindTheNextTimeAndSkipMissedOnes() {
+        var monday = java.time.LocalDateTime.of(2026, 12, 21, 20, 0);
+        var eight = java.time.LocalTime.of(20, 0);
+        assertEquals(monday, Schedule.after(monday.minusMinutes(1), null, eight));
+        assertEquals(monday.plusDays(1), Schedule.after(monday, null, eight));
+        assertEquals(monday.plusDays(7), Schedule.after(monday, java.time.DayOfWeek.MONDAY, eight));
+        assertEquals(java.time.LocalDateTime.of(2027, 1, 5, 20, 0), Schedule.on(monday, "5/01", eight));
+        assertEquals(java.time.LocalDateTime.of(2028, 2, 29, 20, 0), Schedule.on(monday, "29/02", eight));
+        var daily = new Schedule(1, new Tournament("Soir", free(1), List.of()).toJson(), Schedule.Repeat.DAILY, null, eight, 15, monday);
+        assertFalse(daily.due(monday.minusMinutes(16)));
+        assertTrue(daily.due(monday.minusMinutes(15)));
+        assertEquals(monday.plusDays(1), daily.following(monday.minusMinutes(15)).next());
+        assertEquals(monday.plusDays(4), daily.following(monday.plusDays(3).plusHours(1)).next(), "serveur resté éteint");
+        assertEquals(daily, Schedule.fromJson(daily.toJson()));
+        assertNull(new Schedule(2, daily.draft(), Schedule.Repeat.ONCE, null, eight, 15, monday).following(monday));
+    }
+
     @Test void byesAreDrawnAtRandom() {
         Set<UUID> exempt = new HashSet<>();
         for (int s = 0; s < 60; s++) started(3, 1, s).rounds().getFirst().stream().filter(m -> m.b() == null).forEach(m -> exempt.add(m.a()));

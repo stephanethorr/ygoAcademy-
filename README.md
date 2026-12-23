@@ -67,6 +67,14 @@ Un joueur absent reçoit son argent, ses cartes et ses boosters à sa prochaine 
 4. Match nul : à rejouer, puis tirage au sort après deux nuls de suite. Joueur attendu mais absent : forfait après 5 minutes.
 5. À la fin, les récompenses partent toutes seules.
 
+**2 contre 2** : choisi à la création, avec des équipes **aléatoires** (tirées au lancement) ou **au choix** (dans l'onglet
+Tournoi, on clique sur un inscrit pour l'inviter, ou `/academie tournoi equipe <joueur>`). Les équipes ne changent plus une fois
+le tournoi lancé. Inscrits restés seuls : mis ensemble au hasard ; s'il en reste un, il ne joue pas.
+
+**Tournois programmés** (page « Quand » à la création) : une fois à une date, chaque jour ou chaque semaine. Les inscriptions
+ouvrent avant (15 min par défaut) et le tournoi se lance tout seul (annulé s'il manque des inscrits). Bouton « Programmés » :
+modifier ou supprimer. Heure du fuseau `fuseau_horaire` (`config/ygoacademy.json`).
+
 Banlist, au choix : celle du **serveur**, une **personnalisée** (cartes interdites, limitées à 1 ou à 2), ou **les deux**.
 
 Dans les champs de cartes, on peut taper un nom ou coller plusieurs numéros.
