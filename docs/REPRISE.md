@@ -11,8 +11,10 @@
 
 Tout marche : équipes, dortoirs, dons, points, classements, hologrammes, tournois (création, inscriptions, arbre, récompenses).
 
-B1 à B6 sont écrits dans la branche `agent/api-academy` de YGOCraft ; B7 a été demandé à la session « YGOCraft : API pour YGO
-Academy ». Supprimer `libs/ygocraft.jar` pour prendre la version publiée.
+B1 à B7 sont prêts dans la branche `agent/api-academy` de YGOCraft (commit 2ba5025, CI verte d'après sa session), à fusionner sur
+`main` par le propriétaire. Une fois `API_VERSION = 2` sur `main` et dans sa release `dernier-build` : supprimer `libs/ygocraft.jar`.
+À savoir : `DuelRequest`, `DuelStart` et `GrantResult` sont imbriqués dans `YgoApi` ; `validateDeck` lève `IllegalStateException` si le
+joueur est hors ligne ; `grantOnce` refuse plus de 10 000 boosters et garde dus ceux qui ne tiennent pas dans l'inventaire.
 
 Reste à faire **quand YGOCraft aura livré `docs/BESOINS_YGOCRAFT.md`** (`YgoApi.API_VERSION` = 2). Chercher `shortcut:` dans le code :
 - [ ] Duels de tournoi lancés tout seuls avec `startDuel` (B1) : LP de départ, le perdant de la manche commence la suivante, jamais de
