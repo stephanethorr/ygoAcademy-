@@ -47,7 +47,7 @@ public final class Tournaments {
         ServerPlayConnectionEvents.JOIN.register((listener, sender, s) -> {
             UUID id = listener.getPlayer().getUUID();
             if (current() == null || current().finished() || current().started() && !current().active(id)) Arena.offerReturn(listener.getPlayer());
-            if (current() != null) current().lastMatch(id).filter(Tournament.Match::playable).ifPresent(m -> announce(m, id));
+            if (current() != null) current().lastMatch(id).filter(Tournament.Match::playable).ifPresent(m -> announce(current(), m, id));
         });
         YgoEvents.DUEL_ENDED.register((duel, winner, reason) -> duelEnded(duel, winner, reason));
     }
@@ -61,34 +61,62 @@ public final class Tournaments {
         Tournament t = current();
         Set<Set<UUID>> now = new HashSet<>();
         if (t != null) for (Tournament.Match m : t.playable()) {
-            if (!online(m.a()) || !online(m.b()) || Dorms.dueling(m.a()) || Dorms.dueling(m.b())) continue;
+            List<UUID> all = both(t, m);
+            if (!all.stream().allMatch(p -> online(p) && !Dorms.dueling(p))) continue;
             Set<UUID> pair = Set.of(m.a(), m.b());
             now.add(pair);
             int delay = AcademyConfig.get().tournoi_delai_duel_secondes, seconds = ready.merge(pair, 1, Integer::sum);
-            if (seconds == 1) for (UUID p : pair) tell(p, Component.translatable("ygoacademy.tournament.starting",
-                    AcademyStore.state().roster.name(m.opponent(p)), delay).withStyle(ChatFormatting.GOLD));
+            if (seconds == 1) for (UUID p : all) tell(p, Component.translatable("ygoacademy.tournament.starting",
+                    label(t, m.opponent(t.entrant(p))), delay).withStyle(ChatFormatting.GOLD));
             if (seconds <= delay) continue;
             Component problem = launch(t, m);                          // réessayé chaque seconde, rappelé chaque minute
             if (problem != null && (seconds - delay) % REMIND_SECONDS == 1)
-                for (UUID p : pair) tell(p, Component.translatable("ygoacademy.tournament.not_started", problem).withStyle(ChatFormatting.RED));
+                for (UUID p : all) tell(p, Component.translatable("ygoacademy.tournament.not_started", problem).withStyle(ChatFormatting.RED));
         }
         ready.keySet().retainAll(now);
     }
 
+    /** Les joueurs des deux camps. */
+    private static List<UUID> both(Tournament t, Tournament.Match m) {
+        List<UUID> all = new ArrayList<>(t.team(m.a()));
+        all.addAll(t.team(m.b()));
+        return all;
+    }
+
+    /** « Jaden » ou « Jaden & Syrus ». */
+    static String label(Tournament t, UUID entrant) {
+        return String.join(" & ", t.team(entrant).stream().map(AcademyStore.state().roster::name).toList());
+    }
+
     /** @return ce qui empêche le duel de commencer, ou {@code null} */
     private static Component launch(Tournament t, Tournament.Match m) {
-        for (UUID p : List.of(m.a(), m.b())) {
+        for (UUID p : both(t, m)) {
             Component problem = deckProblem(t.rules(), p);
             if (problem != null) return problem;
         }
         YgoApi api = YgoApi.get();
         int first = m.starts() == null ? -1 : m.starts().equals(m.a()) ? 0 : 1;
-        var start = api.startDuel(new YgoApi.DuelRequest(m.a(), m.b(), api.activeDeck(m.a()).orElseThrow(), api.activeDeck(m.b()).orElseThrow(),
-                t.rules().lp(), first, true, "ygoacademy"), t.rules().banlist() == Rules.Banlist.CUSTOM);
-        if (start.duelId() == null) return Component.translatable(start.errorKey());
-        duels.put(start.duelId(), List.of(m.a(), m.b()));
-        for (UUID p : List.of(m.a(), m.b())) tell(p, Component.translatable("ygoacademy.tournament.counted", t.name()));
+        boolean ignoreBanlist = t.rules().banlist() == Rules.Banlist.CUSTOM;
+        String duel, error;
+        if (t.duo()) {
+            List<UUID> a = t.team(m.a()), b = t.team(m.b());
+            var start = api.startTagDuel(new YgoApi.TagDuelRequest(a, b, decks(a), decks(b), t.rules().lp(), first, true, "ygoacademy"), ignoreBanlist);
+            duel = start.duelId();
+            error = start.errorKey();
+        } else {
+            var start = api.startDuel(new YgoApi.DuelRequest(m.a(), m.b(), api.activeDeck(m.a()).orElseThrow(), api.activeDeck(m.b()).orElseThrow(),
+                    t.rules().lp(), first, true, "ygoacademy"), ignoreBanlist);
+            duel = start.duelId();
+            error = start.errorKey();
+        }
+        if (duel == null) return Component.translatable(error);
+        duels.put(duel, List.of(m.a(), m.b()));
+        for (UUID p : both(t, m)) tell(p, Component.translatable("ygoacademy.tournament.counted", t.name()));
         return null;
+    }
+
+    private static List<Deck> decks(List<UUID> players) {
+        return players.stream().map(p -> YgoApi.get().activeDeck(p).orElseThrow()).toList();
     }
 
     /** Arrête les duels dont le match n'est plus à jouer (forfait, décision d'un admin, tournoi annulé). */
@@ -131,13 +159,13 @@ public final class Tournaments {
         if (t == null) return;
         Set<UUID> waited = new HashSet<>();
         for (Tournament.Match m : t.playable())                       // en plein duel, c'est YGOCraft qui juge les déconnexions
-            for (UUID p : List.of(m.a(), m.b())) if (!Dorms.dueling(p) && !online(p) && online(m.opponent(p))) waited.add(p);
+            for (UUID p : both(t, m)) if (!Dorms.dueling(p) && !online(p) && t.team(m.opponent(t.entrant(p))).stream().anyMatch(Tournaments::online)) waited.add(p);
         absent.keySet().retainAll(waited);
         for (UUID p : waited)
-            if (absent.merge(p, 1, Integer::sum) >= AcademyConfig.get().tournoi_absence_minutes * 60) {
+            if (absent.merge(p, 1, Integer::sum) >= AcademyConfig.get().tournoi_absence_minutes * 60 && t.active(p)) {
                 absent.remove(p);
                 change(() -> t.forfeit(p));
-                everyone(Component.translatable("ygoacademy.tournament.forfeited", AcademyStore.state().roster.name(p)));
+                everyone(Component.translatable("ygoacademy.tournament.forfeited", label(t, t.entrant(p))));
             }
     }
 
@@ -156,9 +184,9 @@ public final class Tournaments {
         stopDuels();
         eliminated.removeIf(t::active);                               // …et plus maintenant
         if (!t.finished()) server.getPlayerList().getPlayers().stream().filter(p -> eliminated.contains(p.getUUID())).forEach(Arena::offerReturn);
-        for (Tournament.Match m : t.playable()) if (!before.contains(List.of(m.a(), m.b()))) for (UUID p : List.of(m.a(), m.b())) announce(m, p);
+        for (Tournament.Match m : t.playable()) if (!before.contains(List.of(m.a(), m.b()))) for (UUID p : both(t, m)) announce(t, m, p);
         if (!t.finished() || wasFinished) return;
-        everyone(Component.translatable("ygoacademy.tournament.won", AcademyStore.state().roster.name(t.winner().orElseThrow()), t.name())
+        everyone(Component.translatable("ygoacademy.tournament.won", label(t, t.winner().orElseThrow()), t.name())
                 .withStyle(ChatFormatting.GOLD));
         reward(t);
         server.getPlayerList().getPlayers().forEach(Arena::offerReturn);
@@ -190,8 +218,8 @@ public final class Tournaments {
         Gifts.send(server, gifts);
     }
 
-    private static void announce(Tournament.Match m, UUID player) {
-        tell(player, Component.translatable("ygoacademy.tournament.your_match", AcademyStore.state().roster.name(m.opponent(player))).withStyle(ChatFormatting.GOLD));
+    private static void announce(Tournament t, Tournament.Match m, UUID player) {
+        tell(player, Component.translatable("ygoacademy.tournament.your_match", label(t, m.opponent(t.entrant(player)))).withStyle(ChatFormatting.GOLD));
     }
 
     private static boolean online(UUID p) { return server.getPlayerList().getPlayer(p) != null; }

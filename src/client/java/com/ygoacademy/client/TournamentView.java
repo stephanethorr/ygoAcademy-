@@ -22,11 +22,12 @@ import static com.ygoacademy.client.BaseScreen.tr;
 
 /** Onglet « Tournoi » : règles, récompenses et inscrits, puis l'arbre. */
 final class TournamentView {
-    private static final int COL = 104, GAP = 16, BOX = 25, PITCH = 32, LINE = 11;
+    private static final int GAP = 16, BOX = 25, PITCH = 32, LINE = 11;
 
     private final AcademyScreen s;
     private Boolean tree;                                          // null = l'arbre dès que le tournoi est lancé
     private String selected;
+    private int col() { return data().get("duo").getAsBoolean() ? 150 : 104; }
     private int textScroll, playerScroll;
     private double panX, panY;
 
@@ -55,7 +56,7 @@ final class TournamentView {
             if (t.get("playing").getAsBoolean()) row.add(s.confirm("ui.give_up", true, () -> s.command("tournoi abandonner")));
         }
         if (admin()) {
-            if (t != null && !started()) row.add(new BaseScreen.Choice(tr("ui.launch"), 0xFF55DD77, false, t.getAsJsonArray("players").size() > 1, () -> s.command("tournoi lancer")));
+            if (t != null && !started()) row.add(new BaseScreen.Choice(tr("ui.launch"), 0xFF55DD77, false, t.get("count").getAsInt() >= t.get("min").getAsInt(), () -> s.command("tournoi lancer")));
             if (!over && showTree()) {
                 row.add(new BaseScreen.Choice(tr("ui.win"), 0xFF55DD77, false, selected != null, () -> s.command("tournoi gagnant " + selected)));
                 row.add(new BaseScreen.Choice(tr("ui.forfeit"), 0xFFFF6666, false, selected != null, () -> s.command("tournoi forfait " + selected)));
@@ -76,7 +77,7 @@ final class TournamentView {
     void wheel(int step, double mouseX) {
         if (data() == null) return;
         if (showTree()) panY += step * 20;
-        else if (mouseX > left() + width() * 0.62) playerScroll += step;
+        else if (mouseX > playersX()) playerScroll += step;
         else textScroll += step * 2;
     }
 
@@ -87,20 +88,34 @@ final class TournamentView {
         return true;
     }
 
-    /** L'admin choisit un joueur dans l'arbre. */
+    /** L'admin choisit un joueur dans l'arbre ; un inscrit sans équipe en invite un autre dans la liste. */
     boolean click(double mx, double my) {
-        if (data() == null || !admin() || !showTree() || my < contentTop() || my >= s.bottom()) return false;
+        if (data() == null || my < contentTop() || my >= s.bottom()) return false;
+        if (!showTree()) return invite(mx, my);
+        if (!admin()) return false;
         JsonArray rounds = data().getAsJsonArray("rounds");
         for (int r = 0; r < rounds.size(); r++)
             for (int i = 0; i < rounds.get(r).getAsJsonArray().size(); i++) {
                 double inX = mx - matchX(r), inY = my - matchY(r, i);
-                if (inX < 0 || inX >= COL || inY < 0 || inY >= BOX) continue;
+                if (inX < 0 || inX >= col() || inY < 0 || inY >= BOX) continue;
                 JsonElement p = rounds.get(r).getAsJsonArray().get(i).getAsJsonObject().get(inY < 13 ? "a" : "b");
                 selected = p == null ? null : p.getAsJsonObject().get("name").getAsString();
                 s.refresh();
                 return true;
             }
         return false;
+    }
+
+    private int playersX() { return left() + (int) (width() * 0.62); }
+
+    private boolean invite(double mx, double my) {
+        JsonArray players = data().getAsJsonArray("players");
+        int i = (int) Math.floor((my - contentTop() - 5) / LINE), at = playerScroll + i;
+        if (mx < playersX() || mx >= left() + width() || i < 0 || at >= players.size()) return false;
+        JsonObject p = players.get(at).getAsJsonObject();
+        if (!p.has("free")) return false;
+        s.command("tournoi equipe " + p.get("name").getAsString());
+        return true;
     }
 
     // ------------------------------------------------------------------ dessin
@@ -112,8 +127,8 @@ final class TournamentView {
             g.centeredText(font, tr("tournament.none"), s.x + s.w / 2, s.top + 60, Ui.DIM);
             return;
         }
-        MutableComponent status = t.has("winner") ? tr("ui.winner", t.getAsJsonObject("winner").get("name").getAsString())
-                : tr(started() ? "ui.running" : "ui.registration", t.getAsJsonArray("players").size());
+        MutableComponent status = t.has("winner") ? tr("ui.winner", t.getAsJsonObject("winner").get("label").getAsString())
+                : tr(started() ? "ui.running" : "ui.registration", t.get("count").getAsInt());
         int sw = font.width(status);
         g.text(font, status, left() + width() - sw, s.top + BTN + 6, t.has("winner") ? Ui.GOLD : Ui.DIM, false);
         g.text(font, Ui.cut(font, t.get("name").getAsString(), width() - sw - 8), left(), s.top + BTN + 6, Ui.GOLD, false);
@@ -136,7 +151,9 @@ final class TournamentView {
         if (players.isEmpty()) g.centeredText(font, Ui.cut(font, tr("ui.empty").getString(), rw - 6), rx + rw / 2, ct + 8, Ui.DIM);
         for (int i = 0; i < Math.min(visible, players.size()); i++) {
             JsonObject p = players.get(playerScroll + i).getAsJsonObject();
-            g.text(font, Ui.cut(font, p.get("name").getAsString(), rw - 12), rx + 5, ct + 5 + i * LINE, color(p), false);
+            String label = p.get("label").getAsString();
+            if (p.has("free")) label = (p.get("invites_me").getAsBoolean() ? "✔ " : p.get("invited").getAsBoolean() ? "… " : "+ ") + label;
+            g.text(font, Ui.cut(font, label, rw - 12), rx + 5, ct + 5 + i * LINE, color(p), false);
         }
         scrollBar(g, rx + rw - 3, ct, hgt, playerScroll, visible, players.size());
     }
@@ -151,6 +168,12 @@ final class TournamentView {
     private static List<Component> describe(JsonObject t) {
         JsonObject rules = t.getAsJsonObject("rules");
         List<Component> out = new ArrayList<>();
+        if (t.get("duo").getAsBoolean()) {
+            boolean random = t.get("random_teams").getAsBoolean();
+            out.add(tr(random ? "ui.duo_random" : "ui.duo_chosen").withColor(Ui.GOLD));
+            if (!random && !t.get("started").getAsBoolean()) out.add(tr("ui.duo_help").withColor(Ui.DIM));
+            out.add(Component.literal(" "));
+        }
         out.add(tr("ui.rules_title").withColor(Ui.GOLD));
         out.addAll(rulesText(rules));
         out.add(Component.literal(" "));
@@ -200,12 +223,12 @@ final class TournamentView {
 
     // ------------------------------------------------------------------ arbre
 
-    private int matchX(int round) { return left() + 4 + round * (COL + GAP) - (int) panX; }
+    private int matchX(int round) { return left() + 4 + round * (col() + GAP) - (int) panX; }
     private int matchY(int round, int i) { return contentTop() + 4 + (int) ((i + 0.5) * (PITCH << round)) - PITCH / 2 - (int) panY; }
 
     private void drawTree(GuiGraphicsExtractor g, Font font, JsonArray rounds) {
         int ct = contentTop(), first = rounds.get(0).getAsJsonArray().size();
-        panX = Math.clamp(panX, 0, Math.max(0, rounds.size() * (COL + GAP) - GAP + 8 - width()));
+        panX = Math.clamp(panX, 0, Math.max(0, rounds.size() * (col() + GAP) - GAP + 8 - width()));
         panY = Math.clamp(panY, 0, Math.max(0, first * PITCH + 4 - (s.bottom() - ct)));
         Ui.slot(g, left(), ct, width(), s.bottom() - ct);
         g.enableScissor(left() + 1, ct + 1, left() + width() - 1, s.bottom() - 1);
@@ -222,11 +245,11 @@ final class TournamentView {
                 }
                 JsonObject m = round.get(i).getAsJsonObject();
                 boolean now = m.has("a") && m.has("b") && !m.has("won");
-                g.fill(mx, my, mx + COL, my + BOX, Ui.NIGHT);
+                g.fill(mx, my, mx + col(), my + BOX, Ui.NIGHT);
                 line(g, font, m, "a", mx, my + 1, r);
                 line(g, font, m, "b", mx, my + 13, r);
-                g.fill(mx, mid, mx + COL, mid + 1, Ui.SLOT_LINE);
-                g.outline(mx, my, COL, BOX, now ? Ui.GOLD : Ui.SLOT_LINE);
+                g.fill(mx, mid, mx + col(), mid + 1, Ui.SLOT_LINE);
+                g.outline(mx, my, col(), BOX, now ? Ui.GOLD : Ui.SLOT_LINE);
             }
         }
         g.disableScissor();
@@ -238,13 +261,13 @@ final class TournamentView {
             return;
         }
         JsonObject p = m.getAsJsonObject(side);
-        String name = p.get("name").getAsString(), won = m.has("won") ? m.get("won").getAsString() : null;
+        String name = p.get("name").getAsString(), label = p.get("label").getAsString(), won = m.has("won") ? m.get("won").getAsString() : null;
         boolean lost = won != null && !won.equals(side);
         int color = color(p);
-        if (name.equals(selected)) g.fill(lx + 1, ly, lx + COL - 1, ly + 11, 0xFF3A4678);
+        if (name.equals(selected)) g.fill(lx + 1, ly, lx + col() - 1, ly + 11, 0xFF3A4678);
         g.fill(lx + 1, ly, lx + 3, ly + 11, lost ? Ui.shade(color, 40) : color);
         String score = side.equals(won) ? "✔" : data().getAsJsonObject("rules").get("best_of").getAsInt() == 3 && m.has("b") ? m.get("wins_" + side).getAsString() : "";
-        g.text(font, Ui.cut(font, name, COL - 14 - font.width(score)), lx + 6, ly + 2, lost ? 0xFF6A7290 : Ui.TEXT, false);
-        g.text(font, score, lx + COL - 4 - font.width(score), ly + 2, Ui.GOLD, false);
+        g.text(font, Ui.cut(font, label, col() - 14 - font.width(score)), lx + 6, ly + 2, lost ? 0xFF6A7290 : Ui.TEXT, false);
+        g.text(font, score, lx + col() - 4 - font.width(score), ly + 2, Ui.GOLD, false);
     }
 }

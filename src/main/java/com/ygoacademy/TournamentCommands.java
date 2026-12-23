@@ -57,6 +57,7 @@ final class TournamentCommands {
                     AcademyStore.changed();
                     return tr("tournament.unregistered");
                 })))
+                .then(literal("equipe").then(entrant().executes(ctx -> run(ctx, c -> team(c)))))
                 .then(literal("abandonner").executes(ctx -> run(ctx, c -> forfeit(c.getSource().getPlayerOrException().getUUID()))))
                 .then(literal("aller").executes(ctx -> run(ctx, c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
@@ -77,9 +78,16 @@ final class TournamentCommands {
                 .then(admin("lancer").executes(ctx -> run(ctx, c -> {
                     Tournament t = tournament();
                     if (t.started()) throw error("tournament.error.started");
-                    if (t.players().size() < 2) throw error("tournament.error.too_few");
+                    if (t.players().size() < t.minPlayers()) throw error("tournament.error.too_few", t.minPlayers());
+                    Tournaments.change(() -> t.start(new SplittableRandom()).ifPresent(alone -> {
+                        ServerPlayer p = c.getSource().getServer().getPlayerList().getPlayer(alone);
+                        if (p != null) p.sendSystemMessage(tr("tournament.left_out"));
+                        Tournaments.everyone(tr("tournament.alone", AcademyStore.state().roster.name(alone)));
+                    }));
                     Tournaments.everyone(tr("tournament.started", t.name(), t.players().size()));
-                    Tournaments.change(() -> t.start(new SplittableRandom()));
+                    if (t.duo()) for (var m : t.rounds().getFirst()) {
+                        Tournaments.everyone(Component.literal("• " + Tournaments.label(t, m.a()) + (m.b() == null ? "" : "  ⚔  " + Tournaments.label(t, m.b()))));
+                    }
                     Arena.gather(c.getSource().getServer(), t);
                     return tr("tournament.launched");
                 })))
@@ -90,6 +98,7 @@ final class TournamentCommands {
                         AcademyStore.changed();
                         return tr("tournament.pardoned", target.name());
                     }
+                    if (!t.players().contains(target.player())) throw error("tournament.error.not_registered");
                     var m = t.lastMatch(target.player()).filter(x -> x.a() != null && x.b() != null).orElseThrow(() -> error("tournament.error.no_match", target.name()));
                     Tournaments.change(() -> t.setWinner(m, target.player()));
                     return tr("tournament.winner_set", target.name());
@@ -134,6 +143,30 @@ final class TournamentCommands {
             var s = AcademyStore.state();
             return SharedSuggestionProvider.suggest(s.tournament == null ? Stream.empty() : s.tournament.players().stream().map(s.roster::name), b);
         });
+    }
+
+    private static Component team(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer me = c.getSource().getPlayerOrException();
+        var other = readPlayer(c);
+        Tournament t = tournament();
+        String myName = me.getScoreboardName();
+        return switch (t.invite(me.getUUID(), other.player())) {
+            case REFUSED -> throw error("tournament.error.team");
+            case SENT -> {
+                tell(c, other.player(), tr("tournament.invite", myName, myName));
+                yield tr("tournament.invite_sent", other.name());
+            }
+            case TEAMED -> {
+                AcademyStore.changed();
+                tell(c, other.player(), tr("tournament.teamed", myName));
+                yield tr("tournament.teamed", other.name());
+            }
+        };
+    }
+
+    private static void tell(CommandContext<CommandSourceStack> c, UUID player, Component message) {
+        ServerPlayer p = c.getSource().getServer().getPlayerList().getPlayer(player);
+        if (p != null) p.sendSystemMessage(message);
     }
 
     private static Component result(Component error, String done) throws CommandSyntaxException {

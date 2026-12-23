@@ -149,7 +149,11 @@ public final class AcademyNet {
         o.addProperty("started", t.started());
         o.addProperty("registered", t.players().contains(viewer.getUUID()));
         o.addProperty("playing", t.started() && !t.finished() && t.active(viewer.getUUID()));
-        t.winner().ifPresent(w -> o.add("winner", person(s, w)));
+        o.addProperty("duo", t.duo());
+        o.addProperty("random_teams", t.randomTeams());
+        o.addProperty("count", t.players().size());
+        o.addProperty("min", t.minPlayers());
+        t.winner().ifPresent(w -> o.add("winner", entrant(s, t, w)));
         o.add("rules", withCardNames(t.rules()));
         JsonArray rewards = new JsonArray(), players = new JsonArray(), rounds = new JsonArray();
         for (Reward r : t.rewards()) {
@@ -157,13 +161,23 @@ public final class AcademyNet {
             e.addProperty("label", label(r));
             rewards.add(e);
         }
-        t.players().forEach(p -> players.add(person(s, p)));
+        for (UUID p : t.players()) {
+            if (!t.entrant(p).equals(p)) continue;                 // le partenaire est sur la ligne de son équipe
+            JsonObject e = entrant(s, t, p);
+            UUID me = viewer.getUUID();
+            if (t.duo() && !t.randomTeams() && !t.started() && !t.teamed(p) && !p.equals(me) && t.players().contains(me) && !t.teamed(me)) {
+                e.addProperty("free", true);
+                e.addProperty("invites_me", t.invited(p, me));
+                e.addProperty("invited", t.invited(me, p));
+            }
+            players.add(e);
+        }
         for (List<Tournament.Match> round : t.rounds()) {
             JsonArray ro = new JsonArray();
             for (Tournament.Match m : round) {
                 JsonObject e = new JsonObject();
-                if (m.a() != null) e.add("a", person(s, m.a()));
-                if (m.b() != null) e.add("b", person(s, m.b()));
+                if (m.a() != null) e.add("a", entrant(s, t, m.a()));
+                if (m.b() != null) e.add("b", entrant(s, t, m.b()));
                 e.addProperty("wins_a", m.winsA());
                 e.addProperty("wins_b", m.winsB());
                 if (m.winner() != null) e.addProperty("won", m.winner().equals(m.a()) ? "a" : "b");
@@ -174,6 +188,13 @@ public final class AcademyNet {
         o.add("rewards", rewards);
         o.add("players", players);
         o.add("rounds", rounds);
+        return o;
+    }
+
+    /** Comme {@link #person} (le nom sert aux commandes), avec en plus le nom affiché de l'équipe. */
+    private static JsonObject entrant(AcademyState s, Tournament t, UUID id) {
+        JsonObject o = person(s, id);
+        o.addProperty("label", Tournaments.label(t, id));
         return o;
     }
 

@@ -6,14 +6,19 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
-/** Un tournoi à élimination directe : inscriptions, puis arbre, puis vainqueur. Thread serveur uniquement. */
+/**
+ * Un tournoi à élimination directe : inscriptions, puis arbre, puis vainqueur. Thread serveur uniquement.
+ * L'arbre oppose des « concurrents » : un joueur, ou en 2 contre 2 le premier joueur de l'équipe, qui la représente.
+ */
 public final class Tournament {
     public static final int MAX_NAME = 40, MAX_REWARDS = 40;
     private static final int DRAWS_BEFORE_COIN = 2;
@@ -43,6 +48,9 @@ public final class Tournament {
     private final List<Reward> rewards;
     private final Set<UUID> players = new LinkedHashSet<>();
     private final Set<UUID> out = new LinkedHashSet<>();                    // abandons et forfaits
+    private final Map<UUID, UUID> teams = new LinkedHashMap<>();            // 2v2 : premier joueur → partenaire
+    private final Map<UUID, UUID> invites = new LinkedHashMap<>();          // qui → qui il invite ; non sauvegardé
+    private boolean duo, randomTeams;
     private final List<List<Match>> rounds = new ArrayList<>();             // vide = inscriptions ouvertes
 
     public Tournament(String name, Rules rules, List<Reward> rewards) {
@@ -54,6 +62,10 @@ public final class Tournament {
     }
 
     public String name() { return name; }
+    public boolean duo() { return duo; }
+    public boolean randomTeams() { return randomTeams; }
+    /** Choisi à la création. */
+    public Tournament duo(boolean random) { duo = true; randomTeams = random; return this; }
     public Rules rules() { return rules; }
     public List<Reward> rewards() { return rewards; }
     public Set<UUID> players() { return Collections.unmodifiableSet(players); }
@@ -70,20 +82,72 @@ public final class Tournament {
     public Set<UUID> placed(int place) {
         if (place == 0) return players();
         Match last = rounds.getLast().getFirst();
-        return Set.of(place == 1 ? last.winner : last.opponent(last.winner));
+        return new LinkedHashSet<>(team(place == 1 ? last.winner : last.opponent(last.winner)));
     }
 
     /** @return false si les inscriptions sont fermées ou si rien ne change */
     public boolean register(UUID p) { return !started() && players.add(p); }
-    public boolean unregister(UUID p) { return !started() && players.remove(p); }
+    public boolean unregister(UUID p) {
+        if (started() || !players.remove(p)) return false;
+        teams.remove(entrant(p));
+        invites.remove(p);
+        invites.values().removeIf(p::equals);
+        return true;
+    }
+
+    /** Le concurrent de ce joueur dans l'arbre. */
+    public UUID entrant(UUID p) {
+        for (var e : teams.entrySet()) if (e.getValue().equals(p)) return e.getKey();
+        return p;
+    }
+
+    /** Les joueurs de ce concurrent. */
+    public List<UUID> team(UUID entrant) {
+        UUID mate = teams.get(entrant);
+        return mate == null ? List.of(entrant) : List.of(entrant, mate);
+    }
+
+    public boolean teamed(UUID p) { return teams.containsKey(entrant(p)); }
+    public boolean invited(UUID from, UUID to) { return to.equals(invites.get(from)); }
+    public int minPlayers() { return duo ? 4 : 2; }
+
+    public enum Invite { SENT, TEAMED, REFUSED }
+
+    /** Équipes au choix : inviter quelqu'un, ou accepter son invitation. */
+    public Invite invite(UUID from, UUID to) {
+        if (!duo || randomTeams || started() || from.equals(to) || !players.contains(from) || !players.contains(to) || teamed(from) || teamed(to))
+            return Invite.REFUSED;
+        if (!invited(to, from)) {
+            invites.put(from, to);
+            return Invite.SENT;
+        }
+        teams.put(to, from);
+        for (UUID p : List.of(from, to)) {
+            invites.remove(p);
+            invites.values().removeIf(p::equals);
+        }
+        return Invite.TEAMED;
+    }
 
     /**
      * Tire l'arbre au sort. Les places manquantes sont des exemptions, une au plus par match : il y en a toujours moins que de
      * matchs, donc jamais deux places vides face à face.
+     * En 2 contre 2, les inscrits sans équipe sont d'abord mis ensemble au hasard ; les équipes ne changent plus ensuite.
+     *
+     * @return le joueur resté seul (nombre impair), retiré du tournoi
      */
-    public void start(RandomGenerator rng) {
-        if (started() || players.size() < 2) throw new IllegalStateException("cannot start");
-        List<UUID> order = new ArrayList<>(players);
+    public Optional<UUID> start(RandomGenerator rng) {
+        if (started() || players.size() < minPlayers()) throw new IllegalStateException("cannot start");
+        Optional<UUID> alone = Optional.empty();
+        if (duo) {
+            List<UUID> single = new ArrayList<>(players.stream().filter(p -> !teamed(p)).toList());
+            Collections.shuffle(single, java.util.Random.from(rng));
+            while (single.size() > 1) teams.put(single.removeFirst(), single.removeFirst());
+            alone = single.stream().findFirst();
+            alone.ifPresent(players::remove);
+            invites.clear();
+        }
+        List<UUID> order = new ArrayList<>(duo ? teams.keySet() : players);
         Collections.shuffle(order, java.util.Random.from(rng));
         int size = 2;
         while (size < order.size()) size *= 2;
@@ -103,20 +167,22 @@ public final class Tournament {
             rounds.add(round);
         }
         for (int i = 0; i < first.size(); i++) if (first.get(i).b == null) win(0, i, first.get(i).a);
+        return alone;
     }
 
     /** Dernier match où ce joueur apparaît : celui qu'il joue, attend ou vient de perdre. */
-    public Optional<Match> lastMatch(UUID p) {
+    public Optional<Match> lastMatch(UUID player) {
+        UUID p = entrant(player);
         return rounds.reversed().stream().flatMap(List::stream).filter(m -> m.has(p)).findFirst();
     }
 
     /** Toujours en course : ni éliminé, ni forfait. */
     public boolean active(UUID p) {
-        return players.contains(p) && !out.contains(p) && (!started() || lastMatch(p).filter(m -> m.winner == null || m.winner.equals(p)).isPresent());
+        return players.contains(p) && !out.contains(p) && (!started() || lastMatch(p).filter(m -> m.winner == null || m.winner.equals(entrant(p))).isPresent());
     }
 
     /** Match à jouer entre ces deux joueurs. */
-    public Optional<Match> between(UUID p, UUID q) { return lastMatch(p).filter(m -> m.playable() && m.has(q)); }
+    public Optional<Match> between(UUID p, UUID q) { return lastMatch(p).filter(m -> m.playable() && m.has(entrant(q))); }
 
     /** Résultat d'une manche ; {@code winner} null = match nul : manche rejouée, puis tirage au sort après deux nuls de suite. */
     public void report(Match m, UUID winner, RandomGenerator rng) {
@@ -132,7 +198,8 @@ public final class Tournament {
     }
 
     /** Donne (ou corrige) le vainqueur d'un match ; les matchs suivants qui en dépendaient sont remis à jouer. */
-    public void setWinner(Match m, UUID winner) {
+    public void setWinner(Match m, UUID player) {
+        UUID winner = entrant(player);
         out.remove(winner);                                           // correction d'un forfait
         for (int r = 0; r < rounds.size(); r++) {
             int i = rounds.get(r).indexOf(m);
@@ -141,13 +208,14 @@ public final class Tournament {
     }
 
     /** Abandon ou forfait : l'adversaire gagne, tout de suite ou dès qu'il est connu. */
-    public void forfeit(UUID p) {
+    public void forfeit(UUID player) {
+        UUID p = entrant(player);
         out.add(p);
         lastMatch(p).filter(Match::playable).ifPresent(m -> setWinner(m, m.opponent(p)));
     }
 
     /** Annule le forfait d'un joueur qui attend encore son adversaire. */
-    public boolean pardon(UUID p) { return lastMatch(p).filter(m -> m.winner == null).isPresent() && out.remove(p); }
+    public boolean pardon(UUID p) { return lastMatch(p).filter(m -> m.winner == null).isPresent() && out.remove(entrant(p)); }
 
     private void win(int r, int i, UUID winner) {
         Match m = rounds.get(r).get(i);
@@ -176,6 +244,11 @@ public final class Tournament {
         o.add("rewards", re);
         o.add("players", ids(players));
         o.add("out", ids(out));
+        o.addProperty("duo", duo);
+        o.addProperty("random_teams", randomTeams);
+        JsonObject pairs = new JsonObject();
+        teams.forEach((a, b) -> pairs.addProperty(a.toString(), b.toString()));
+        o.add("teams", pairs);
         for (List<Match> round : rounds) {
             JsonArray ro = new JsonArray();
             for (Match m : round) {
@@ -205,13 +278,16 @@ public final class Tournament {
     public static Tournament fromDraft(JsonObject o) {
         List<Reward> rewards = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("rewards")) rewards.add(Reward.fromJson(e.getAsJsonObject()));
-        return new Tournament(o.get("name").getAsString(), Rules.fromJson(o.getAsJsonObject("rules")), rewards);
+        Tournament t = new Tournament(o.get("name").getAsString(), Rules.fromJson(o.getAsJsonObject("rules")), rewards);
+        if (o.has("duo") && o.get("duo").getAsBoolean()) t.duo(o.get("random_teams").getAsBoolean());
+        return t;
     }
 
     public static Tournament fromJson(JsonObject o) {
         Tournament t = fromDraft(o);
         for (JsonElement e : o.getAsJsonArray("players")) t.players.add(UUID.fromString(e.getAsString()));
         for (JsonElement e : o.getAsJsonArray("out")) t.out.add(UUID.fromString(e.getAsString()));
+        if (o.has("teams")) o.getAsJsonObject("teams").entrySet().forEach(e -> t.teams.put(UUID.fromString(e.getKey()), UUID.fromString(e.getValue().getAsString())));
         for (JsonElement round : o.getAsJsonArray("rounds")) {
             List<Match> ro = new ArrayList<>();
             for (JsonElement e : round.getAsJsonArray()) {

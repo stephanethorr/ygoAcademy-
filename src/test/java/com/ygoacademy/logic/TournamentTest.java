@@ -63,6 +63,52 @@ class TournamentTest {
         }
     }
 
+    private static Tournament duo(boolean random, int players) {
+        Tournament t = new Tournament("Duo", free(1), List.of()).duo(random);
+        for (int i = 0; i < players; i++) t.register(id(i));
+        return t;
+    }
+
+    @Test void chosenTeamsStayAndSinglesArePairedOddOneLeftOut() {
+        Tournament t = duo(false, 7);
+        assertEquals(Tournament.Invite.SENT, t.invite(id(0), id(1)));
+        assertEquals(Tournament.Invite.TEAMED, t.invite(id(1), id(0)));
+        assertEquals(Tournament.Invite.REFUSED, t.invite(id(2), id(0)), "déjà en équipe");
+        var alone = t.start(rng).orElseThrow();
+        assertFalse(t.players().contains(alone));
+        assertEquals(6, t.players().size());
+        assertEquals(t.entrant(id(0)), t.entrant(id(1)), "équipe choisie gardée");
+        for (Tournament.Match m; (m = next(t)) != null; ) {
+            var before = t.team(m.a());
+            t.report(m, m.a(), rng);
+            assertEquals(before, t.team(m.a()), "équipes figées");
+        }
+        assertEquals(2, t.placed(1).size());
+        assertEquals(2, t.placed(2).size());
+    }
+
+    @Test void eitherTeammateStandsForTheTeamAndItSurvivesARestart() {
+        Tournament t = duo(true, 4);
+        assertTrue(t.start(rng).isEmpty());
+        var m = next(t);
+        UUID mate = t.team(m.b()).get(1);
+        assertTrue(t.between(t.team(m.a()).get(1), mate).isPresent());
+        t = Tournament.fromJson(t.toJson());
+        assertTrue(t.duo() && t.randomTeams());
+        t.forfeit(mate);
+        assertEquals(t.entrant(t.team(m.a()).get(0)), t.winner().orElseThrow());
+        assertFalse(t.active(mate));
+        assertThrows(IllegalStateException.class, () -> duo(true, 3).start(rng));
+    }
+
+    @Test void leavingBreaksTheTeam() {
+        Tournament t = duo(false, 4);
+        t.invite(id(0), id(1));
+        t.invite(id(1), id(0));
+        assertTrue(t.unregister(id(0)));
+        assertFalse(t.teamed(id(1)));
+    }
+
     @Test void byesAreDrawnAtRandom() {
         Set<UUID> exempt = new HashSet<>();
         for (int s = 0; s < 60; s++) started(3, 1, s).rounds().getFirst().stream().filter(m -> m.b() == null).forEach(m -> exempt.add(m.a()));

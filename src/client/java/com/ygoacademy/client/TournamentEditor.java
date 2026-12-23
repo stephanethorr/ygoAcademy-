@@ -29,7 +29,7 @@ public final class TournamentEditor extends BaseScreen {
     private Page page = Page.GENERAL;
     private String name = "", lp = "", amount = "1";
     private int bestOf = 1, place = 1;
-    private boolean dorm, created;
+    private boolean dorm, created, duo, randomTeams = true;
     private Reward.Kind kind = Reward.Kind.MONEY;
     /** Bornes tapées : « atk_min » → « 1000 » ; vide = pas de borne. */
     private final Map<String, String> bounds = new HashMap<>();
@@ -131,6 +131,8 @@ public final class TournamentEditor extends BaseScreen {
         JsonArray list = new JsonArray();
         rewards.forEach(list::add);
         o.add("rewards", list);
+        o.addProperty("duo", duo);
+        o.addProperty("random_teams", randomTeams);
         created = true;
         command("tournoi creer " + o);
     }
@@ -175,12 +177,16 @@ public final class TournamentEditor extends BaseScreen {
         range("main", lx, top + 107, half);
         JsonObject presets = parent.view().getAsJsonObject("presets");
         List<String> names = new ArrayList<>(presets.keySet());
-        int visible = (bottom() - top - 29) / (BTN + 2);
+        row(rx, top + 11, half, List.of(new Choice(tr("ui.solo"), Ui.GOLD, !duo, () -> { duo = false; refresh(); }),
+                new Choice(tr("ui.duo"), Ui.GOLD, duo, () -> { duo = true; refresh(); })));
+        if (duo) row(rx, top + 29, half, List.of(new Choice(tr("ui.teams_random"), Ui.GOLD, randomTeams, () -> { randomTeams = true; refresh(); }),
+                new Choice(tr("ui.teams_chosen"), Ui.GOLD, !randomTeams, () -> { randomTeams = false; refresh(); })));
+        int visible = (bottom() - top - 75) / (BTN + 2);
         scroll = Math.clamp(scroll, 0, Math.max(0, names.size() - visible));
-        button(rx, top + 11, half, tr("ui.save_preset"), Ui.GOLD, false, !name.isBlank() && valid(), () -> command("tournoi regles enregistrer " + named()));
+        button(rx, top + 57, half, tr("ui.save_preset"), Ui.GOLD, false, !name.isBlank() && valid(), () -> command("tournoi regles enregistrer " + named()));
         for (int i = 0; i < Math.min(visible, names.size()); i++) {
             String n = names.get(scroll + i);
-            int ry = top + 29 + i * (BTN + 2);
+            int ry = top + 75 + i * (BTN + 2);
             button(rx, ry, half - 21, Component.literal(n), 0xFF8890A8, false, true, () -> load(presets.getAsJsonObject(n)));
             button(rx + half - 18, ry, 18, Component.literal("✕"), 0xFFFF6666, false, true, () -> command("tournoi regles supprimer " + n));
         }
@@ -277,7 +283,8 @@ public final class TournamentEditor extends BaseScreen {
                 label(g, "ui.match", lx, top + 32);
                 label(g, "ui.lp", lx, top + 64);
                 label(g, "ui.deck_size", lx, top + 96);
-                label(g, "ui.presets", lx + half() + 8, top);
+                label(g, "ui.format", lx + half() + 8, top);
+                label(g, "ui.presets", lx + half() + 8, top + 46);
             }
             case CARDS -> {
                 label(g, "ui.monsters", lx, top);

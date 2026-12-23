@@ -82,17 +82,7 @@ final class TournamentSteps {
         var server = world.getServer();
         server.runOnServer(s -> {
             AcademyConfig.get().tournoi_delai_duel_secondes = 1;
-            var profile = new GameProfile(rival, "Rival");
-            var cookie = CommonListenerCookie.createInitial(profile, false);
-            // répond aux contrôles de présence, sinon le serveur le déconnecte
-            var link = new Connection(PacketFlow.SERVERBOUND) {
-                @Override public void send(Packet<?> packet, io.netty.channel.ChannelFutureListener listener, boolean flush) {
-                    if (packet instanceof ClientboundKeepAlivePacket k && getPacketListener() instanceof ServerGamePacketListenerImpl l)
-                        l.handleKeepAlive(new ServerboundKeepAlivePacket(k.getId()));
-                }
-            };
-            new io.netty.channel.embedded.EmbeddedChannel(link);
-            s.getPlayerList().placeNewPlayer(link, new ServerPlayer(s, player(s).level(), profile, cookie.clientInformation()), cookie);
+            join(s, rival, "Rival");
         });
         server.waitFor(s -> YgoApi.get().onlineProfile(rival).isPresent(), 400);
         server.runOnServer(s -> {
@@ -151,8 +141,71 @@ final class TournamentSteps {
         });
         server.waitFor(s -> player(s).getInventory().getNonEquipmentItems().stream().filter(i -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(i.getItem())
                 .toString().equals("ygocraft:sealed_booster")).mapToInt(net.minecraft.world.item.ItemStack::getCount).sum() == 2, 200);
+        duoDuel(ctx, world, rival);
         server.runOnServer(s -> s.getPlayerList().remove(s.getPlayerList().getPlayer(rival)));
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
+    }
+
+    /** Un joueur fictif connecté ; il répond aux contrôles de présence, sinon le serveur le déconnecte. */
+    private static void join(MinecraftServer s, UUID id, String name) {
+        var profile = new GameProfile(id, name);
+        var cookie = CommonListenerCookie.createInitial(profile, false);
+        var link = new Connection(PacketFlow.SERVERBOUND) {
+            @Override public void send(Packet<?> packet, io.netty.channel.ChannelFutureListener listener, boolean flush) {
+                if (packet instanceof ClientboundKeepAlivePacket k && getPacketListener() instanceof ServerGamePacketListenerImpl l)
+                    l.handleKeepAlive(new ServerboundKeepAlivePacket(k.getId()));
+            }
+        };
+        new io.netty.channel.embedded.EmbeddedChannel(link);
+        s.getPlayerList().placeNewPlayer(link, new ServerPlayer(s, player(s).level(), profile, cookie.clientInformation()), cookie);
+    }
+
+    /** 2 contre 2 à équipes au choix : invitation acceptée, les deux autres mis ensemble, duel à quatre lancé et compté. */
+    private static void duoDuel(ClientGameTestContext ctx, TestSingleplayerContext world, UUID rival) {
+        var server = world.getServer();
+        List<UUID> others = List.of(new UUID(9, 10), new UUID(9, 11));
+        server.runOnServer(s -> {
+            join(s, others.get(0), "Allie");
+            join(s, others.get(1), "Quatre");
+        });
+        server.waitFor(s -> others.stream().allMatch(p -> YgoApi.get().onlineProfile(p).isPresent()), 400);
+        server.runOnServer(s -> {
+            UUID me = player(s).getUUID();
+            var rules = new Rules(java.util.Set.of(), Rules.Range.ANY, Rules.Range.ANY, Rules.Range.ANY, Rules.Range.ANY, java.util.Map.of(), 4321, 1, Rules.Banlist.SERVER);
+            var draft = new Tournament("Duo", rules, List.of()).duo(false).toJson();
+            check(AcademyClientTest.run(s, true, "tournoi creer " + draft), "créer en 2v2");
+            deck(me, main(40), List.of());
+            for (UUID p : others) deck(p, main(40), List.of());
+            for (UUID p : List.of(me, rival, others.get(0), others.get(1))) current().register(p);
+            check(current().invite(others.get(0), me) == Tournament.Invite.SENT, "invitation");
+        });
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        server.runOnServer(s -> check(AcademyClientTest.run(s, false, "tournoi"), "écran du tournoi 2v2"));
+        ctx.waitForScreen(AcademyScreen.class);
+        ctx.waitTicks(10);
+        shots(ctx, "duo_inscriptions");
+        server.runOnServer(s -> {
+            check(AcademyClientTest.run(s, false, "tournoi equipe Allie"), "invitation acceptée");
+            check(current().entrant(player(s).getUUID()).equals(others.get(0)), "équipe formée");
+            check(AcademyClientTest.run(s, true, "tournoi lancer"), "lancer le 2v2");
+            check(current().entrant(rival).equals(current().entrant(others.get(1))), "les deux autres ensemble");
+        });
+        ctx.waitTicks(25);
+        shots(ctx, "duo_arbre");
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        server.waitFor(s -> YgoApi.get().isDueling(rival), 200);
+        ctx.waitTicks(20);
+        ctx.takeScreenshot("tournoi_duo_duel");
+        server.runOnServer(s -> {
+            for (UUID p : others) check(YgoApi.get().isDueling(p), "les quatre jouent");
+            check(session(rival).engine().state().player(0).lifePoints() == 4321, "LP par équipe");
+            DuelManager.get().forfeit(s.getPlayerList().getPlayer(rival));
+        });
+        server.waitFor(s -> current().finished(), 200);
+        server.runOnServer(s -> {
+            check(current().winner().orElseThrow().equals(current().entrant(player(s).getUUID())), "victoire de mon équipe comptée");
+            for (UUID p : others) s.getPlayerList().remove(s.getPlayerList().getPlayer(p));
+        });
     }
 
     private static DuelSession session(UUID player) {
