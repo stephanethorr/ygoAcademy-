@@ -11,7 +11,7 @@
 
 Tout marche : équipes, dortoirs, dons, points, classements, hologrammes, tournois (création, inscriptions, arbre, récompenses).
 
-Les duels de tournoi, boosters et dons passent par l'API v2 de YGOCraft (`YgoApi`), publiée. Rien d'autre n'est prévu.
+Les duels de tournoi, boosters et dons passent par l'API v2 de YGOCraft (`YgoApi`, dont `startTagDuel`), publiée. Rien d'autre n'est prévu.
 
 ## Tournois : décisions retenues
 
@@ -25,8 +25,4 @@ Les duels de tournoi, boosters et dons passent par l'API v2 de YGOCraft (`YgoApi
 
 Points donnés à un dortoir : une seule fois, sur la ligne « Dortoir », pas à chaque membre.
 
-## Branche `tournois-2v2` : prête, à fusionner dès que YGOCraft publie B8
-
-Contient les tournois 2 contre 2 et les tournois programmés (une fois / jour / semaine), testés avec l'API de la branche
-`agent/api-tag` de YGOCraft. Quand le `dernier-build` de YGOCraft a `startTagDuel` : supprimer `libs/ygocraft.jar`, fusionner la
-branche dans `main`, attendre la CI. Le propriétaire aime les « règles enregistrées » : à garder.
+2 contre 2 et tournois programmés (une fois / jour / semaine) : faits. Le propriétaire aime les « règles enregistrées » : à garder.
