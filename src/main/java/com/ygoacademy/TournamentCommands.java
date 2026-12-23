@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -18,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.SplittableRandom;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static com.ygoacademy.AcademyCommands.admin;
 import static com.ygoacademy.AcademyCommands.error;
@@ -81,7 +83,7 @@ final class TournamentCommands {
                     Arena.gather(c.getSource().getServer(), t);
                     return tr("tournament.launched");
                 })))
-                .then(admin("gagnant").then(player().executes(ctx -> run(ctx, c -> {
+                .then(admin("gagnant").then(entrant().executes(ctx -> run(ctx, c -> {
                     var target = readPlayer(c);
                     Tournament t = running();
                     if (t.pardon(target.player())) {
@@ -92,7 +94,7 @@ final class TournamentCommands {
                     Tournaments.change(() -> t.setWinner(m, target.player()));
                     return tr("tournament.winner_set", target.name());
                 }))))
-                .then(admin("forfait").then(player().executes(ctx -> run(ctx, c -> forfeit(readPlayer(c).player())))))
+                .then(admin("forfait").then(entrant().executes(ctx -> run(ctx, c -> forfeit(readPlayer(c).player())))))
                 .then(admin("annuler").executes(ctx -> run(ctx, c -> tr("tournament.confirm_cancel")))
                         .then(literal("confirmer").executes(ctx -> run(ctx, c -> {
                             Component done = tr("tournament.cancelled", tournament().name());
@@ -124,6 +126,13 @@ final class TournamentCommands {
                                     AcademyStore.changed();
                                     return tr("tournament.preset_deleted", name);
                                 })))));
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> entrant() {
+        return player().suggests((ctx, b) -> {
+            var s = AcademyStore.state();
+            return SharedSuggestionProvider.suggest(s.tournament == null ? Stream.empty() : s.tournament.players().stream().map(s.roster::name), b);
+        });
     }
 
     private static Component result(Component error, String done) throws CommandSyntaxException {

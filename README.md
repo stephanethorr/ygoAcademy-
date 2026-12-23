@@ -22,15 +22,15 @@ Mets-le dans le dossier `mods`, à côté de `ygocraft.jar` et de Fabric API, su
 
 ## Pour les opérateurs
 
-Presque tout se fait aussi avec la souris dans `/academie`. `<couleur>` = `rouge`, `jaune` ou `bleu`.
+Appuie sur **Tab** : chaque commande propose la suite. Presque tout se fait aussi avec la souris dans `/academie`. `<couleur>` = `rouge`, `jaune` ou `bleu`.
 
 | Commande | Effet |
 |---|---|
-| `/academie repartir [confirmer]` | Répartit tout le monde au hasard, à égalité |
-| `/academie equipe changer <joueur> <couleur>` | Change un joueur de dortoir |
-| `/academie equipe retirer <joueur>` | Retire un joueur (il ne sera pas replacé tout seul) |
-| `/academie equipe liste [couleur]` | Liste les membres |
-| `/academie equipe reinitialiser confirmer` | Supprime les équipes ; les points restent |
+| `/academie team repartir [confirmer]` | Active les équipes : tout le monde au hasard, à égalité ; les nouveaux venus sont ensuite placés tout seuls |
+| `/academie team <slifer\|ra\|obelisque> <joueur>` | Change un joueur d'équipe (seul moyen, avec le même bouton de l'écran) |
+| `/academie team retirer <joueur>` | Retire un joueur (il ne sera pas replacé tout seul) |
+| `/academie team liste [slifer\|ra\|obelisque]` | Liste les membres |
+| `/academie team reinitialiser confirmer` | Supprime les équipes ; les points restent |
 | `/academie dortoir set <couleur>` | Enregistre ta position comme arrivée du dortoir |
 | `/academie argent donner\|retirer joueur <joueur> <montant>` | Points de Duel (l'argent de la boutique) |
 | `/academie argent donner\|retirer dortoir <couleur> <montant>` | La même somme pour chaque membre |

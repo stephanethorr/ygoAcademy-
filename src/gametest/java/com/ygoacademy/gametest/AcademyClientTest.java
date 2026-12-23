@@ -88,13 +88,14 @@ public final class AcademyClientTest implements FabricClientGameTest {
         ServerPlayer p = player(s);
         String me = p.getScoreboardName();
         var profile = YgoApi.get().onlineProfile(p.getUUID()).orElseThrow();
-        check(!run(s, false, "repartir"), "commande admin refusée à un joueur");
+        check(!run(s, false, "team repartir"), "commande admin refusée à un joueur");
         check(!run(s, false, "dortoir"), "pas de dortoir : téléportation refusée");
-        check(run(s, true, "repartir"), "première répartition sans confirmation");
+        check(run(s, true, "team repartir"), "première répartition sans confirmation");
         Dorm first = AcademyStore.state().roster.dormOf(p.getUUID()).orElseThrow();
-        check(run(s, true, "repartir"), "demande de confirmation");
+        check(run(s, true, "team repartir"), "demande de confirmation");
         check(AcademyStore.state().roster.dormOf(p.getUUID()).orElseThrow() == first, "rien ne change sans « confirmer »");
-        check(run(s, true, "equipe changer " + me + " rouge"), "changer d'équipe");
+        check(!run(s, false, "team bleu " + me) && !run(s, false, "team ra " + me) && AcademyStore.state().roster.dormOf(p.getUUID()).orElseThrow() == first, "un joueur ne change pas d'équipe");
+        check(run(s, true, "team slifer " + me), "changer d'équipe");
 
         check(!run(s, false, "dortoir"), "arrivée non définie");
         double x = p.getX();
@@ -126,7 +127,15 @@ public final class AcademyClientTest implements FabricClientGameTest {
         check(run(s, true, "booster donner joueur Chumley 1 LOB") && !run(s, true, "booster donner joueur Chumley 1 zzz"), "booster");
         for (String c : new String[]{"booster donner joueur " + me + " 1 LOB", "carte donner joueur " + me + " 1 " + card.id(), "tournoi creer {}", "tournoi lancer"})
             check(!run(s, false, c), "réservé aux admins : " + c);
-        for (String c : new String[]{"hologramme lister", "equipe liste", "equipe liste rouge", "recharger", "points reinitialiser jour"}) check(run(s, true, c), c);
+        for (String[] c : new String[][]{{"team ", "obelisque"}, {"team slifer ", me}, {"team retirer Ch", "Chumley"}, {"argent donner joueur ", "Chumley"}, {"argent donner joueur Chumley ", "500"},
+                {"points fixer dortoir rouge ", "100"}, {"carte donner dortoir ", "bleu"}, {"carte donner joueur Chumley 1 dragon t", "Dragon Treasure"},
+                {"booster donner joueur Chumley 1 legend", "LOB"}, {"hologramme supprimer ", "1"}, {"tournoi ", "rassembler"}}) {
+            var dispatcher = s.getCommands().getDispatcher();
+            var source = p.createCommandSourceStack().withPermission(LevelBasedPermissionSet.GAMEMASTER);
+            var texts = dispatcher.getCompletionSuggestions(dispatcher.parse("academie " + c[0], source)).join().getList().stream().map(suggestion -> suggestion.getText()).toList();
+            check(texts.contains(c[1]), "auto-complétion de « " + c[0] + " » : " + texts);
+        }
+        for (String c : new String[]{"hologramme lister", "team liste", "team liste slifer", "recharger", "points reinitialiser jour"}) check(run(s, true, c), c);
     }
 
     /** Assez de monde pour juger la mise en page. */

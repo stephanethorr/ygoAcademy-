@@ -8,6 +8,7 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import com.ygoacademy.logic.AcademyState;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Gift;
@@ -23,6 +24,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -55,10 +57,6 @@ public final class AcademyCommands {
         return literal("academie").executes(ctx -> showRanking(ctx, Period.TOTAL))
                 .then(ranking)
                 .then(dorm())
-                .then(admin("repartir").executes(ctx -> run(ctx, c -> {
-                    if (state().roster.started()) return tr("team.confirm_distribute");
-                    return distribute(c);
-                })).then(literal("confirmer").executes(ctx -> run(ctx, AcademyCommands::distribute))))
                 .then(team())
                 .then(points())
                 .then(admin("argent").then(money("donner", 1)).then(money("retirer", -1)))
@@ -95,18 +93,24 @@ public final class AcademyCommands {
         }));
     }
 
+    /** Seul moyen de changer quelqu'un d'équipe : réservé aux opérateurs. */
     private static LiteralArgumentBuilder<CommandSourceStack> team() {
-        var player = player();
-        for (Dorm d : Dorm.values()) player.then(literal(d.command()).executes(ctx -> run(ctx, c -> {
-            Target t = readPlayer(c);
-            state().roster.assign(t.player(), d);
-            Teams.changed(c.getSource().getServer());
-            return tr("team.assigned", t.name(), Teams.name(d));
-        })));
+        var team = admin("team");
         var list = literal("liste").executes(ctx -> run(ctx, c -> members(Dorm.values())));
-        for (Dorm d : Dorm.values()) list.then(literal(d.command()).executes(ctx -> run(ctx, c -> members(d))));
-        return admin("equipe")
-                .then(literal("changer").then(player))
+        for (Dorm d : Dorm.values()) {
+            team.then(literal(d.team()).then(player().executes(ctx -> run(ctx, c -> {
+                Target t = readPlayer(c);
+                state().roster.assign(t.player(), d);
+                Teams.changed(c.getSource().getServer());
+                return tr("team.assigned", t.name(), Teams.name(d));
+            }))));
+            list.then(literal(d.team()).executes(ctx -> run(ctx, c -> members(d))));
+        }
+        return team
+                .then(literal("repartir").executes(ctx -> run(ctx, c -> {
+                    boolean teams = Stream.of(Dorm.values()).anyMatch(d -> state().roster.size(d) > 0);
+                    return teams ? tr("team.confirm_distribute") : distribute(c);
+                })).then(literal("confirmer").executes(ctx -> run(ctx, AcademyCommands::distribute))))
                 .then(literal("retirer").then(player().executes(ctx -> run(ctx, c -> {
                     Target t = readPlayer(c);
                     if (!state().roster.remove(t.player())) throw error("error.player_without_team", t.name());
@@ -141,7 +145,7 @@ public final class AcademyCommands {
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, Long> moneyAmount(int sign, TargetReader reader) {
-        return argument("montant", LongArgumentType.longArg(1, Points.MAX)).executes(ctx -> run(ctx, c -> {
+        return argument("montant", LongArgumentType.longArg(1, Points.MAX)).suggests(examples("100", "500", "1000", "5000")).executes(ctx -> run(ctx, c -> {
             Target t = reader.read(c);
             long amount = LongArgumentType.getLong(c, "montant");
             Gifts.send(c.getSource().getServer(), t.players().stream().map(u -> Gift.money(u, sign * amount)).toList());
@@ -152,7 +156,7 @@ public final class AcademyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> cardTarget(String word) {
         boolean one = word.equals("joueur");
         TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
-        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99))
+        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99)).suggests(examples("1", "2", "3", "5", "10"))
                 .then(argument("carte", StringArgumentType.greedyString())
                         .suggests((ctx, b) -> { AcademyNet.searchCards(b.getRemaining()).limit(30).forEach(c -> b.suggest(c.name())); return b.buildFuture(); })
                         .executes(ctx -> run(ctx, c -> {
@@ -168,9 +172,14 @@ public final class AcademyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> boosterTarget(String word) {
         boolean one = word.equals("joueur");
         TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
-        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99))
+        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99)).suggests(examples("1", "2", "3", "5", "10"))
                 .then(argument("extension", StringArgumentType.greedyString())
-                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(YgoApi.get().cards().sets().stream().map(CardSetInfo::code), b))
+                        .suggests((ctx, b) -> {
+                            String typed = b.getRemainingLowerCase();
+                            for (CardSetInfo set : YgoApi.get().cards().sets())
+                                if ((set.code() + " " + set.name()).toLowerCase(Locale.ROOT).contains(typed)) b.suggest(set.code(), Component.literal(set.name()));
+                            return b.buildFuture();
+                        })
                         .executes(ctx -> run(ctx, c -> {
                             Target t = reader.read(c);
                             int count = IntegerArgumentType.getInteger(c, "nombre");
@@ -198,7 +207,7 @@ public final class AcademyCommands {
         var set = literal("fixer");
         for (boolean one : new boolean[]{true, false}) {
             TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
-            var value = argument("points", LongArgumentType.longArg(-Points.MAX, Points.MAX)).executes(ctx -> run(ctx, c -> setPoints(c, reader, Period.TOTAL)));
+            var value = argument("points", LongArgumentType.longArg(-Points.MAX, Points.MAX)).suggests(examples("0", "100", "500", "1000")).executes(ctx -> run(ctx, c -> setPoints(c, reader, Period.TOTAL)));
             for (Period p : Period.values()) value.then(literal(p.command()).executes(ctx -> run(ctx, c -> setPoints(c, reader, p))));
             set.then(literal(one ? "joueur" : "dortoir").then((one ? player() : dormWord()).then(value)));
         }
@@ -210,7 +219,7 @@ public final class AcademyCommands {
         for (boolean one : new boolean[]{true, false}) {
             TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
             out.then(literal(one ? "joueur" : "dortoir").then((one ? player() : dormWord())
-                    .then(argument("points", LongArgumentType.longArg(1, Points.MAX)).executes(ctx -> run(ctx, c -> {
+                    .then(argument("points", LongArgumentType.longArg(1, Points.MAX)).suggests(examples("10", "50", "100", "500")).executes(ctx -> run(ctx, c -> {
                         Target t = reader.read(c);
                         long amount = LongArgumentType.getLong(c, "points");
                         state().points.add(dormOf(t), t.player() == null ? Points.DORM_ITSELF : t.player(), sign * amount);
@@ -291,6 +300,9 @@ public final class AcademyCommands {
     // ------------------------------------------------------------------ aides
 
     static LiteralArgumentBuilder<CommandSourceStack> admin(String word) { return literal(word).requires(hasPermission(LEVEL_GAMEMASTERS)); }
+
+    /** Valeurs courantes proposées ; on peut en taper une autre. */
+    private static SuggestionProvider<CommandSourceStack> examples(String... values) { return (ctx, b) -> SharedSuggestionProvider.suggest(values, b); }
 
     static RequiredArgumentBuilder<CommandSourceStack, String> player() {
         return argument("joueur", StringArgumentType.word()).suggests((ctx, b) -> SharedSuggestionProvider.suggest(state().roster.knownNames(), b));

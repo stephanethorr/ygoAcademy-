@@ -58,6 +58,9 @@ class LogicTest {
         SplittableRandom rng = new SplittableRandom(1);
         assertTrue(r.placeNewcomer(id(1), rng).isEmpty(), "rien n'est lancé");
         r.assign(id(1), Dorm.RED);
+        assertTrue(r.placeNewcomer(id(3), rng).isEmpty(), "un choix à la main n'active pas les équipes");
+        r.distribute(List.of(), rng);
+        r.assign(id(1), Dorm.RED);
         r.assign(id(2), Dorm.YELLOW);
         assertEquals(Dorm.BLUE, r.placeNewcomer(id(3), rng).orElseThrow());
         assertTrue(r.placeNewcomer(id(3), rng).isEmpty(), "garde son équipe");

@@ -25,11 +25,15 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
     ou par équipe, prévues à la création. Cartes : par nom ou plusieurs numéros à la fois. Boosters : choisis dans une liste,
     jamais tapés à la main. Banlist au choix : serveur, personnalisée, ou les deux. Retour du lieu du tournoi proposé, jamais forcé.
 12. Pas de sous-agents. Propose tes idées en plus, mais ne les code pas sans accord.
-13. **Livrable = le .jar** : à la fin, CI de `main` verte, donne le lien direct
+13. **Livrable = le .jar** : après CHAQUE modification, dans cette conversation ou une autre, une fois la CI de `main` verte,
+    termine ta réponse par le lien direct
     https://github.com/stephanethorr/ygoAcademy-/releases/download/dernier-build/ygoacademy.jar
 14. **Conversation longue** : préviens le propriétaire, mets `docs/REPRISE.md` à jour et donne-lui le message à coller dans la
     nouvelle conversation.
-15. Toute nouvelle règle donnée par le propriétaire s'ajoute à cette liste.
+15. **Équipes** : aucune au départ. `/academie team repartir` les crée au hasard et équilibrées ; ensuite les nouveaux venus sont placés
+    tout seuls. Un joueur ne change jamais d'équipe lui-même : seul un admin le fait, par `/academie team <slifer|ra|obelisque> <joueur>`.
+16. **Auto-complétion** (Tab) sur chaque argument de chaque commande.
+17. Toute nouvelle règle donnée par le propriétaire s'ajoute à cette liste.
 
 ## Commandes
 

@@ -83,10 +83,10 @@ public final class Roster {
         return choices.get(rng.nextInt(choices.size()));
     }
 
+    /** Changement par un admin. N'active pas le placement automatique : seule la répartition le fait. */
     public void assign(UUID player, Dorm dorm) {
         dorms.put(player, dorm);
         removed.remove(player);
-        started = true;
     }
 
     /** @return false si ce joueur n'avait pas de dortoir */
