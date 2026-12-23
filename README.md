@@ -1,0 +1,57 @@
+# YGO Academy
+
+Add-on du mod **YGOCraft** : les dortoirs Slifer (rouge), Ra (jaune) et Obélisque (bleu), leurs points et leurs classements.
+
+**Télécharger :** [ygoacademy.jar](https://github.com/stephanethorr/ygoAcademy-/releases/download/dernier-build/ygoacademy.jar)
+
+Mets-le dans le dossier `mods`, à côté de `ygocraft.jar` et de Fabric API, sur le serveur **et** chez chaque joueur
+(Minecraft 26.3, Java 25).
+
+## Pour tous
+
+| Commande | Effet |
+|---|---|
+| `/academie` | Ouvre l'écran de l'académie |
+| `/academie classement [total\|semaine\|jour]` | Classement des dortoirs et de leurs joueurs |
+| `/academie dortoir` | Téléporte au dortoir de sa couleur |
+
+## Pour les opérateurs
+
+Presque tout se fait aussi avec la souris dans `/academie`. `<couleur>` = `rouge`, `jaune` ou `bleu`.
+
+| Commande | Effet |
+|---|---|
+| `/academie repartir [confirmer]` | Répartit tout le monde au hasard, à égalité |
+| `/academie equipe changer <joueur> <couleur>` | Change un joueur de dortoir |
+| `/academie equipe retirer <joueur>` | Retire un joueur (il ne sera pas replacé tout seul) |
+| `/academie equipe liste [couleur]` | Liste les membres |
+| `/academie equipe reinitialiser confirmer` | Supprime les équipes ; les points restent |
+| `/academie dortoir set <couleur>` | Enregistre ta position comme arrivée du dortoir |
+| `/academie argent donner\|retirer joueur <joueur> <montant>` | Points de Duel (l'argent de la boutique) |
+| `/academie argent donner\|retirer dortoir <couleur> <montant>` | La même somme pour chaque membre |
+| `/academie carte donner joueur <joueur> <nombre> <carte>` | Carte par son nom exact ou son numéro |
+| `/academie carte donner dortoir <couleur> <nombre> <carte>` | La même carte pour chaque membre |
+| `/academie points donner\|retirer joueur <joueur> <points>` | Points de dortoir, comptés pour son dortoir |
+| `/academie points donner\|retirer dortoir <couleur> <points>` | Points pour le dortoir lui-même, une seule fois |
+| `/academie points fixer joueur\|dortoir <cible> <points> [période]` | Fixe un score (total par défaut) |
+| `/academie points reinitialiser <période> confirmer` | Remet un classement à zéro |
+| `/academie hologramme creer <total\|semaine\|jour>` | Classement flottant à ta position |
+| `/academie hologramme lister` | Liste les hologrammes |
+| `/academie hologramme deplacer\|supprimer <numéro>` | Déplace à ta position, ou supprime |
+| `/academie recharger` | Relit `config/ygoacademy.json` |
+
+Un joueur absent reçoit son argent et ses cartes à sa prochaine connexion. Un retrait d'argent s'arrête à 0.
+
+## Réglages : `config/ygoacademy.json`
+
+| Réglage | Par défaut |
+|---|---|
+| `fuseau_horaire` (jour à minuit, semaine le lundi à minuit) | `Europe/Paris` |
+| `teleportation_delai_secondes` | `30` |
+| `hologramme_joueurs_par_dortoir` | `5` |
+
+Sauvegarde : `<monde>/ygoacademy/academy.json`.
+
+## À venir
+
+Boosters et tournois : voir `docs/REPRISE.md`.

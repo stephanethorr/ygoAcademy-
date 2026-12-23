@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "ygoacademy",
+  "version": "${version}",
+  "name": "YGO Academy",
+  "description": "Add-on de YGOCraft : dortoirs Slifer, Ra et Obélisque, points de dortoir, classements et tournois.",
+  "authors": ["stephanethorr"],
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.ygoacademy.AcademyMod"],
+    "client": ["com.ygoacademy.client.AcademyClient"]
+  },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*",
+    "ygocraft": "*"
+  }
+}

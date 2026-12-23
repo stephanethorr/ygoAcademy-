@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "ygoacademy-gametest",
+  "version": "1.0.0",
+  "name": "YGO Academy client tests",
+  "environment": "client",
+  "entrypoints": { "fabric-client-gametest": ["com.ygoacademy.gametest.AcademyClientTest"] },
+  "depends": { "ygoacademy": "*" }
+}

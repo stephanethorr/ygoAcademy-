@@ -1,0 +1,71 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.2'
+
+      - name: Compilation et tests (contre le dernier YGOCraft publié)
+        run: gradle build --stacktrace
+
+      - name: Démarrage d'un serveur dédié
+        run: |
+          mkdir -p run && echo "eula=true" > run/eula.txt
+          printf 'online-mode=false\nlevel-type=minecraft\\:flat\n' > run/server.properties
+          (timeout 300 gradle runServer --console=plain > server.log 2>&1 || true) &
+          for i in $(seq 1 60); do
+            sleep 5
+            grep -qE 'Done \(|Failed to start the minecraft server|crash report|BUILD FAILED' server.log && break
+          done
+          pkill -f 'net.fabricmc' || true
+          tail -40 server.log
+          grep -q 'YGO Academy: state loaded' server.log
+          grep -q 'Done (' server.log
+
+      - name: Test du vrai client (écran virtuel)
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libgl1-mesa-dri > /dev/null
+          xvfb-run -a -s "-screen 0 1280x720x24" gradle runClientGameTest --console=plain > client.log 2>&1 \
+            || { grep -A25 -E 'AssertionError|gametests failed' client.log | head -60; tail -30 client.log; exit 1; }
+          grep 'YGO Academy test' client.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: captures
+          retention-days: 3
+          path: |
+            build/run/clientGameTest/screenshots/
+            client.log
+
+      - name: Publication du .jar (lien fixe « dernier-build »)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$(ls build/libs/*.jar | grep -v -- '-sources' | head -1)" ygoacademy.jar
+          NOTES="Build automatique de main : commit ${GITHUB_SHA::7}, $(date -u '+%Y-%m-%d %H:%M') UTC."
+          gh release view dernier-build > /dev/null 2>&1 \
+            || gh release create dernier-build --prerelease --target "$GITHUB_SHA" --title "YGO Academy — dernier build" --notes "$NOTES"
+          gh release upload dernier-build ygoacademy.jar --clobber
+          gh release edit dernier-build --notes "$NOTES"
