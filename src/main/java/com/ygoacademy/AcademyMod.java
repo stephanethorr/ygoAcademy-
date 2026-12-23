@@ -16,6 +16,7 @@ public final class AcademyMod implements ModInitializer {
         Dorms.init();
         Gifts.init();
         Holograms.init();
+        Tournaments.init();
         AcademyNet.init();
         AcademyCommands.init();
     }

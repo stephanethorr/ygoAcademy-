@@ -23,6 +23,10 @@ public final class AcademyState {
     public final Map<Dorm, Place> dormPlaces = new EnumMap<>(Dorm.class);
     public final Map<Integer, Hologram> holograms = new TreeMap<>();
     public final List<Gift> gifts = new ArrayList<>();
+    /** Tournoi en cours, ou le dernier terminé ; {@code null} s'il n'y en a pas. */
+    public Tournament tournament;
+    /** Jeux de règles enregistrés, par nom. */
+    public final Map<String, Rules> presets = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     public AcademyState(LocalDate today) { this(new Roster(), new Points(today)); }
 
@@ -56,6 +60,10 @@ public final class AcademyState {
         gifts.forEach(g -> pending.add(g.toJson()));
         o.add("holograms", holos);
         o.add("gifts", pending);
+        if (tournament != null) o.add("tournament", tournament.toJson());
+        JsonObject rules = new JsonObject();
+        presets.forEach((name, l) -> rules.add(name, l.toJson()));
+        o.add("presets", rules);
         return o;
     }
 
@@ -70,6 +78,8 @@ public final class AcademyState {
             s.holograms.put(id, new Hologram(id, Period.valueOf(h.get("period").getAsString()), Place.fromJson(h.getAsJsonObject("place"))));
         }
         for (JsonElement e : o.getAsJsonArray("gifts")) s.gifts.add(Gift.fromJson(e.getAsJsonObject()));
+        if (o.has("tournament")) s.tournament = Tournament.fromJson(o.getAsJsonObject("tournament"));
+        if (o.has("presets")) o.getAsJsonObject("presets").entrySet().forEach(e -> s.presets.put(e.getKey(), Rules.fromJson(e.getValue().getAsJsonObject())));
         return s;
     }
 }

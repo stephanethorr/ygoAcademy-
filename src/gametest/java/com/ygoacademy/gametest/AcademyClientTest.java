@@ -49,6 +49,7 @@ public final class AcademyClientTest implements FabricClientGameTest {
                 sample(s);
             });
             screens(ctx, world);
+            TournamentSteps.run(ctx, world);
             worldShots(ctx, world);
         }
         try (TestSingleplayerContext world = save.open()) {
@@ -56,16 +57,17 @@ public final class AcademyClientTest implements FabricClientGameTest {
             ctx.waitTicks(60);
             world.getServer().runOnServer(s -> {
                 check(count(s) == 2, "hologrammes sans doublon après redémarrage : " + count(s));
-                check(AcademyStore.state().gifts.stream().filter(g -> g.player().equals(ABSENT)).count() == 2, "dons d'un absent gardés");
+                check(AcademyStore.state().gifts.stream().filter(g -> g.player().equals(ABSENT)).count() == 3, "dons d'un absent gardés");
+                check(AcademyStore.state().tournament.finished() && AcademyStore.state().presets.containsKey("Coupe GX"), "tournoi gardé");
                 check(AcademyStore.state().dormPlaces.size() == 3, "arrivées gardées");
             });
         }
         System.out.println("[YGO Academy test] OK");
     }
 
-    private static ServerPlayer player(MinecraftServer s) { return s.getPlayerList().getPlayers().getFirst(); }
+    static ServerPlayer player(MinecraftServer s) { return s.getPlayerList().getPlayers().getFirst(); }
 
-    private static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
+    static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
 
     private static int count(MinecraftServer s) {
         int n = 0;
@@ -74,7 +76,7 @@ public final class AcademyClientTest implements FabricClientGameTest {
     }
 
     /** Lance une commande comme le joueur, opérateur ou non. @return true si elle a réussi */
-    private static boolean run(MinecraftServer s, boolean op, String command) {
+    static boolean run(MinecraftServer s, boolean op, String command) {
         boolean[] ok = {false};
         CommandSourceStack src = player(s).createCommandSourceStack()
                 .withPermission(op ? LevelBasedPermissionSet.GAMEMASTER : LevelBasedPermissionSet.ALL).withCallback((success, result) -> ok[0] = success);
@@ -121,6 +123,9 @@ public final class AcademyClientTest implements FabricClientGameTest {
         check(AcademyStore.state().points.total(Period.TOTAL, Dorm.RED) == 100 && AcademyStore.state().points.total(Period.WEEK, Dorm.BLUE) == 75, "totaux");
         check(run(s, true, "hologramme creer total") && run(s, true, "hologramme creer jour") && run(s, true, "hologramme creer semaine"), "hologrammes");
         check(run(s, true, "hologramme supprimer 2") && !run(s, true, "hologramme supprimer 2"), "suppression");
+        check(run(s, true, "booster donner joueur Chumley 1 LOB") && !run(s, true, "booster donner joueur Chumley 1 zzz"), "booster");
+        for (String c : new String[]{"booster donner joueur " + me + " 1 LOB", "carte donner joueur " + me + " 1 " + card.id(), "tournoi creer {}", "tournoi lancer"})
+            check(!run(s, false, c), "réservé aux admins : " + c);
         for (String c : new String[]{"hologramme lister", "equipe liste", "equipe liste rouge", "recharger", "points reinitialiser jour"}) check(run(s, true, c), c);
     }
 
@@ -157,12 +162,16 @@ public final class AcademyClientTest implements FabricClientGameTest {
             // onglet Donner : Jaden, puis une carte, comme avec la souris
             ctx.runOnClient(mc -> ((AcademyScreen) mc.gui.screen()).show(AcademyScreen.Tab.GIVE));
             press(ctx, "Cartes");
-            ctx.runOnClient(mc -> type(mc.gui.screen(), "Chercher une carte…", "dragon"));
+            ctx.runOnClient(mc -> type(mc.gui.screen(), "Nom ou numéros de cartes…", "dragon"));
             ctx.waitTicks(10);
             ctx.runOnClient(mc -> type(mc.gui.screen(), "Joueur…", "jad"));
             press(ctx, "Jaden");
             ctx.runOnClient(mc -> layout((AcademyScreen) mc.gui.screen()));
             ctx.takeScreenshot("ecran_" + size[0] + "_cartes");
+            press(ctx, "Boosters");
+            ctx.waitTicks(10);
+            ctx.runOnClient(mc -> layout(mc.gui.screen()));
+            ctx.takeScreenshot("ecran_" + size[0] + "_boosters");
             press(ctx, "Argent");
             press(ctx, "Donner", 1);
             ctx.waitTicks(10);
@@ -174,10 +183,10 @@ public final class AcademyClientTest implements FabricClientGameTest {
         ctx.getInput().resizeWindow(1280, 720);
     }
 
-    private static void press(ClientGameTestContext ctx, String label) { press(ctx, label, 0); }
+    static void press(ClientGameTestContext ctx, String label) { press(ctx, label, 0); }
 
     /** Appuie sur le n-ième bouton portant ce texte (0 = premier). */
-    private static void press(ClientGameTestContext ctx, String label, int nth) {
+    static void press(ClientGameTestContext ctx, String label, int nth) {
         ctx.runOnClient(mc -> {
             var found = mc.gui.screen().children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractButton b
                     && b.getMessage().getString().equals(label)).map(c -> (net.minecraft.client.gui.components.AbstractButton) c).toList();
@@ -187,13 +196,13 @@ public final class AcademyClientTest implements FabricClientGameTest {
         ctx.waitTicks(3);
     }
 
-    private static void type(net.minecraft.client.gui.screens.Screen screen, String box, String text) {
+    static void type(net.minecraft.client.gui.screens.Screen screen, String box, String text) {
         screen.children().stream().filter(c -> c instanceof EditBox e && e.getMessage().getString().equals(box)).map(c -> (EditBox) c)
                 .findFirst().orElseThrow(() -> new AssertionError("champ : " + box)).setValue(text);
     }
 
     /** Aucun bouton ou champ ne sort de l'écran ni n'en chevauche un autre. */
-    private static void layout(AcademyScreen screen) {
+    static void layout(net.minecraft.client.gui.screens.Screen screen) {
         var all = screen.children().stream().map(c -> (AbstractWidget) c).toList();
         for (int i = 0; i < all.size(); i++) {
             AbstractWidget a = all.get(i);

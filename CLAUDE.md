@@ -14,13 +14,15 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
 4. **Le serveur est seul juge** : les écrans envoient des commandes `/academie`, jamais des résultats. Aucune carte cachée ne part
    vers un client.
 5. Tous les textes affichés sont dans `fr_fr.json` ET `en_us.json`.
-6. Commandes : toujours `/academie …`, sans accent ; celles d'admin sont réservées aux opérateurs.
+6. Commandes : toujours `/academie …`, sans accent ; celles d'admin sont réservées aux opérateurs
+   (tous les dons, équipes, hologrammes, création et gestion des tournois).
 7. **Argent** (Points de Duel de YGOCraft, par joueur) et **points de dortoir** (score de l'add-on) : ne jamais les mélanger.
 8. Tout est sauvegardé et survit à un redémarrage. Pas d'écriture disque sur le thread serveur.
 9. Logique en Java pur dans `com.ygoacademy.logic` (aucun import Minecraft / Fabric), avec un test par règle.
 10. De **belles interfaces** : écrans et hologrammes vérifiés avec des captures que tu regardes toi-même.
 11. Tournois : jamais de deck de prêt aléatoire ; récompenses au choix (argent, points de dortoir, cartes, boosters), par joueur
-    ou par équipe.
+    ou par équipe, prévues à la création. Cartes : par nom ou plusieurs numéros à la fois. Boosters : choisis dans une liste,
+    jamais tapés à la main.
 12. Pas de sous-agents. Propose tes idées en plus, mais ne les code pas sans accord.
 13. **Livrable = le .jar** : à la fin, CI de `main` verte, donne le lien direct
     https://github.com/stephanethorr/ygoAcademy-/releases/download/dernier-build/ygoacademy.jar
@@ -36,6 +38,7 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
 
 ## Où est quoi
 
-- `logic/` : `Roster` (équipes), `Points` (périodes, classements), `Gift`, `AcademyState` (tout ce qui est sauvegardé).
-- `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `AcademyCommands`, `AcademyNet`.
-- `src/client` : `AcademyScreen` (écran), `Ui` (style commun : à réutiliser pour tout nouvel écran).
+- `logic/` : `Roster` (équipes), `Points` (périodes, classements), `Gift`, `Rules` / `Tournament` / `Reward` (tournois), `AcademyState` (tout ce qui est sauvegardé).
+- `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `Tournaments`, `AcademyCommands`, `TournamentCommands`, `AcademyNet`.
+- `src/client` : `AcademyScreen`, `TournamentView` (onglet), `TournamentEditor` (création) ; `BaseScreen` et `Ui` = style commun, à
+  réutiliser pour tout nouvel écran.

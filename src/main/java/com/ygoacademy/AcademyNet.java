@@ -6,6 +6,10 @@ import com.ygoacademy.logic.AcademyState;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Period;
 import com.ygoacademy.logic.Points;
+import com.ygoacademy.logic.Reward;
+import com.ygoacademy.logic.Rules;
+import com.ygoacademy.logic.Tournament;
+import com.ygocraft.core.catalog.CardSetInfo;
 import com.ygocraft.engine.card.CardData;
 import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -18,20 +22,22 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
- * Ce que l'écran de l'académie affiche. Le client ne fait que demander : « refresh », ou « cards » + une recherche.
+ * Ce que l'écran de l'académie affiche. Le client ne fait que demander : « refresh », « cards » + une recherche, ou « sets ».
  * Toutes les actions de l'écran passent par les commandes {@code /academie}, donc par les mêmes contrôles.
  */
 public final class AcademyNet {
     private AcademyNet() {}
 
-    private static final int MAX_VIEW = 1 << 20, MAX_CARDS = 40;
+    private static final int MAX_VIEW = 1 << 20, MAX_CARDS = 60, MAX_QUERY = 1000;
 
-    /** Serveur → client : JSON, champ {@code type} = view ou cards. */
+    /** Serveur → client : JSON, champ {@code type} = view, cards ou sets. */
     public record View(String json) implements CustomPacketPayload {
         public static final Type<View> TYPE = new Type<>(Identifier.fromNamespaceAndPath(AcademyMod.MOD_ID, "view"));
         static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.composite(ByteBufCodecs.stringUtf8(MAX_VIEW), View::json, View::new);
@@ -42,7 +48,7 @@ public final class AcademyNet {
     public record Request(String what, String arg) implements CustomPacketPayload {
         public static final Type<Request> TYPE = new Type<>(Identifier.fromNamespaceAndPath(AcademyMod.MOD_ID, "request"));
         static final StreamCodec<RegistryFriendlyByteBuf, Request> CODEC = StreamCodec.composite(ByteBufCodecs.stringUtf8(16), Request::what,
-                ByteBufCodecs.stringUtf8(64), Request::arg, Request::new);
+                ByteBufCodecs.stringUtf8(MAX_QUERY), Request::arg, Request::new);
         @Override public Type<Request> type() { return TYPE; }
     }
 
@@ -53,6 +59,7 @@ public final class AcademyNet {
             ServerPlayer player = context.player();
             if (r.what().equals("refresh")) send(player, view(player, null));
             else if (r.what().equals("cards") && isAdmin(player)) send(player, cards(r.arg()));
+            else if (r.what().equals("sets") && isAdmin(player)) send(player, sets());
         });
     }
 
@@ -60,8 +67,10 @@ public final class AcademyNet {
         return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack());
     }
 
-    /** Ouvre l'écran sur ce classement. @return false si ce client n'a pas l'add-on */
-    static boolean open(ServerPlayer player, Period period) { return send(player, view(player, period)); }
+    static final String OPEN_TOURNAMENT = "TOURNAMENT";
+
+    /** Ouvre l'écran sur ce classement ({@link Period}) ou sur le tournoi. @return false si ce client n'a pas l'add-on */
+    static boolean open(ServerPlayer player, String page) { return send(player, view(player, page)); }
 
     private static boolean send(ServerPlayer player, JsonObject json) {
         if (!ServerPlayNetworking.canSend(player, View.TYPE)) return false;
@@ -69,12 +78,12 @@ public final class AcademyNet {
         return true;
     }
 
-    private static JsonObject view(ServerPlayer player, Period open) {
+    private static JsonObject view(ServerPlayer player, String open) {
         AcademyState s = AcademyStore.state();
         boolean admin = isAdmin(player);
         JsonObject o = new JsonObject();
         o.addProperty("type", "view");
-        if (open != null) o.addProperty("open", open.name());
+        if (open != null) o.addProperty("open", open);
         o.addProperty("admin", admin);
         o.addProperty("started", s.roster.started());
         s.roster.dormOf(player.getUUID()).ifPresent(d -> {
@@ -104,7 +113,11 @@ public final class AcademyNet {
             rankings.add(p.name(), dorms);
         }
         o.add("rankings", rankings);
+        if (s.tournament != null) o.add("tournament", tournament(s, player));
         if (admin) {
+            JsonObject presets = new JsonObject();
+            s.presets.forEach((name, rules) -> presets.add(name, withCardNames(rules)));
+            o.add("presets", presets);
             JsonArray players = new JsonArray(), holograms = new JsonArray(), places = new JsonArray();
             s.roster.knownNames().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(name -> {
                 JsonObject e = new JsonObject();
@@ -124,6 +137,81 @@ public final class AcademyNet {
             o.add("holograms", holograms);
             o.add("places", places);
         }
+        return o;
+    }
+
+    private static JsonObject tournament(AcademyState s, ServerPlayer viewer) {
+        Tournament t = s.tournament;
+        JsonObject o = new JsonObject();
+        o.addProperty("name", t.name());
+        o.addProperty("started", t.started());
+        o.addProperty("registered", t.players().contains(viewer.getUUID()));
+        o.addProperty("playing", t.started() && !t.finished() && !t.out().contains(viewer.getUUID())
+                && t.lastMatch(viewer.getUUID()).filter(m -> m.winner() == null || m.winner().equals(viewer.getUUID())).isPresent());
+        t.winner().ifPresent(w -> o.add("winner", person(s, w)));
+        o.add("rules", withCardNames(t.rules()));
+        JsonArray rewards = new JsonArray(), players = new JsonArray(), rounds = new JsonArray();
+        for (Reward r : t.rewards()) {
+            JsonObject e = r.toJson();
+            e.addProperty("label", label(r));
+            rewards.add(e);
+        }
+        t.players().forEach(p -> players.add(person(s, p)));
+        for (List<Tournament.Match> round : t.rounds()) {
+            JsonArray ro = new JsonArray();
+            for (Tournament.Match m : round) {
+                JsonObject e = new JsonObject();
+                if (m.a() != null) e.add("a", person(s, m.a()));
+                if (m.b() != null) e.add("b", person(s, m.b()));
+                e.addProperty("wins_a", m.winsA());
+                e.addProperty("wins_b", m.winsB());
+                if (m.winner() != null) e.addProperty("won", m.winner().equals(m.a()) ? "a" : "b");
+                ro.add(e);
+            }
+            rounds.add(ro);
+        }
+        o.add("rewards", rewards);
+        o.add("players", players);
+        o.add("rounds", rounds);
+        return o;
+    }
+
+    private static JsonObject person(AcademyState s, UUID id) {
+        JsonObject o = new JsonObject();
+        o.addProperty("name", s.roster.name(id));
+        s.roster.dormOf(id).ifPresent(d -> o.addProperty("dorm", d.name()));
+        return o;
+    }
+
+    private static JsonObject withCardNames(Rules rules) {
+        JsonObject o = rules.toJson(), names = new JsonObject();
+        for (long id : rules.bannedCards()) names.addProperty(Long.toString(id), cardName(id));
+        o.add("names", names);
+        return o;
+    }
+
+    static String cardName(long id) { return YgoApi.get().cards().find(id).map(CardData::name).orElse(Long.toString(id)); }
+
+    /** Nom de la carte ou de l'extension de cette récompense, vide pour l'argent et les points. */
+    static String label(Reward r) {
+        return switch (r.kind()) {
+            case MONEY, POINTS -> "";
+            case CARD -> cardName(Long.parseLong(r.ref()));
+            case BOOSTER -> YgoApi.get().cards().set(r.ref()).map(CardSetInfo::name).orElse(r.ref());
+        };
+    }
+
+    private static JsonObject sets() {
+        JsonArray list = new JsonArray();
+        YgoApi.get().cards().sets().stream().sorted(Comparator.comparing(CardSetInfo::name)).forEach(set -> {
+            JsonObject e = new JsonObject();
+            e.addProperty("code", set.code());
+            e.addProperty("name", set.name());
+            list.add(e);
+        });
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "sets");
+        o.add("sets", list);
         return o;
     }
 
@@ -149,12 +237,13 @@ public final class AcademyNet {
         return o;
     }
 
-    /** Cartes dont le nom (dans une langue connue) ou le numéro contient ce texte. */
+    /** Cartes dont le nom (dans une langue connue) contient ce texte, ou une liste de numéros. */
     static Stream<CardData> searchCards(String query) {
         String q = query.toLowerCase(Locale.ROOT).strip();
         var catalog = YgoApi.get().cards();
-        return catalog.all().stream().filter(c -> Long.toString(c.id()).equals(q)
-                || Stream.concat(Stream.of(c.name()), catalog.names(c.id()).stream()).anyMatch(n -> n.toLowerCase(Locale.ROOT).contains(q)));
+        if (q.matches("\\d{1,18}([\\s,;]+\\d{1,18})*[\\s,;]*"))
+            return Stream.of(q.split("[\\s,;]+")).distinct().flatMap(n -> catalog.find(Long.parseLong(n)).stream());
+        return catalog.all().stream().filter(c -> Stream.concat(Stream.of(c.name()), catalog.names(c.id()).stream()).anyMatch(n -> n.toLowerCase(Locale.ROOT).contains(q)));
     }
 
     /** La carte de ce numéro ou de ce nom exact. */

@@ -1,0 +1,225 @@
+package com.ygoacademy.logic;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.random.RandomGenerator;
+
+/** Un tournoi à élimination directe : inscriptions, puis arbre, puis vainqueur. Thread serveur uniquement. */
+public final class Tournament {
+    public static final int MAX_NAME = 40, MAX_REWARDS = 40;
+    private static final int DRAWS_BEFORE_COIN = 2;
+
+    /** Un match de l'arbre. {@code b} vide au premier tour = {@code a} est exempté. */
+    public static final class Match {
+        private UUID a, b, winner;
+        private int winsA, winsB, draws;
+
+        public UUID a() { return a; }
+        public UUID b() { return b; }
+        public UUID winner() { return winner; }
+        public int winsA() { return winsA; }
+        public int winsB() { return winsB; }
+        public boolean has(UUID p) { return p.equals(a) || p.equals(b); }
+        public UUID opponent(UUID p) { return p.equals(a) ? b : a; }
+        /** Les deux joueurs sont connus et le match n'est pas fini. */
+        public boolean playable() { return a != null && b != null && winner == null; }
+
+        private void clear() { winner = null; winsA = winsB = draws = 0; }
+    }
+
+    private final String name;
+    private final Rules rules;
+    private final List<Reward> rewards;
+    private final Set<UUID> players = new LinkedHashSet<>();
+    private final Set<UUID> out = new LinkedHashSet<>();                    // abandons et forfaits
+    private final List<List<Match>> rounds = new ArrayList<>();             // vide = inscriptions ouvertes
+
+    public Tournament(String name, Rules rules, List<Reward> rewards) {
+        if (name.isBlank() || name.length() > MAX_NAME) throw new IllegalArgumentException("name");
+        if (rewards.size() > MAX_REWARDS) throw new IllegalArgumentException("rewards");
+        this.name = name.strip();
+        this.rules = rules;
+        this.rewards = List.copyOf(rewards);
+    }
+
+    public String name() { return name; }
+    public Rules rules() { return rules; }
+    public List<Reward> rewards() { return rewards; }
+    public Set<UUID> players() { return Collections.unmodifiableSet(players); }
+    public Set<UUID> out() { return Collections.unmodifiableSet(out); }
+    public List<List<Match>> rounds() { return Collections.unmodifiableList(rounds); }
+    public boolean started() { return !rounds.isEmpty(); }
+    public Optional<UUID> winner() { return started() ? Optional.ofNullable(rounds.getLast().getFirst().winner) : Optional.empty(); }
+    public boolean finished() { return winner().isPresent(); }
+
+    /** Matchs dont les deux joueurs sont connus et qui ne sont pas finis. */
+    public List<Match> playable() { return rounds.stream().flatMap(List::stream).filter(Match::playable).toList(); }
+
+    /** Joueurs à récompenser pour cette place ({@link Reward#place}), une fois le tournoi fini. */
+    public Set<UUID> placed(int place) {
+        if (place == 0) return players();
+        Match last = rounds.getLast().getFirst();
+        return Set.of(place == 1 ? last.winner : last.opponent(last.winner));
+    }
+
+    /** @return false si les inscriptions sont fermées ou si rien ne change */
+    public boolean register(UUID p) { return !started() && players.add(p); }
+    public boolean unregister(UUID p) { return !started() && players.remove(p); }
+
+    /**
+     * Tire l'arbre au sort. Les places manquantes sont des exemptions, une au plus par match : il y en a toujours moins que de
+     * matchs, donc jamais deux places vides face à face.
+     */
+    public void start(RandomGenerator rng) {
+        if (started() || players.size() < 2) throw new IllegalStateException("cannot start");
+        List<UUID> order = new ArrayList<>(players);
+        Collections.shuffle(order, java.util.Random.from(rng));
+        int size = 2;
+        while (size < order.size()) size *= 2;
+        int byes = size - order.size();
+        List<Match> first = new ArrayList<>();
+        for (int i = 0; i < size / 2; i++) {
+            Match m = new Match();
+            m.a = order.removeFirst();
+            if (i >= byes) m.b = order.removeFirst();
+            first.add(m);
+        }
+        Collections.shuffle(first, java.util.Random.from(rng));
+        rounds.add(first);
+        for (int n = size / 4; n >= 1; n /= 2) {
+            List<Match> round = new ArrayList<>();
+            for (int i = 0; i < n; i++) round.add(new Match());
+            rounds.add(round);
+        }
+        for (int i = 0; i < first.size(); i++) if (first.get(i).b == null) win(0, i, first.get(i).a);
+    }
+
+    /** Dernier match où ce joueur apparaît : celui qu'il joue, attend ou vient de perdre. */
+    public Optional<Match> lastMatch(UUID p) {
+        return rounds.reversed().stream().flatMap(List::stream).filter(m -> m.has(p)).findFirst();
+    }
+
+    /** Match à jouer entre ces deux joueurs. */
+    public Optional<Match> between(UUID p, UUID q) { return lastMatch(p).filter(m -> m.playable() && m.has(q)); }
+
+    /** Résultat d'une manche ; {@code winner} null = match nul : manche rejouée, puis tirage au sort après deux nuls de suite. */
+    public void report(Match m, UUID winner, RandomGenerator rng) {
+        if (!m.playable()) return;
+        if (winner == null) {
+            if (++m.draws >= DRAWS_BEFORE_COIN) setWinner(m, rng.nextBoolean() ? m.a : m.b);
+            return;
+        }
+        m.draws = 0;
+        int wins = winner.equals(m.a) ? ++m.winsA : ++m.winsB;
+        if (wins > rules.bestOf() / 2) setWinner(m, winner);
+    }
+
+    /** Donne (ou corrige) le vainqueur d'un match ; les matchs suivants qui en dépendaient sont remis à jouer. */
+    public void setWinner(Match m, UUID winner) {
+        out.remove(winner);                                           // correction d'un forfait
+        for (int r = 0; r < rounds.size(); r++) {
+            int i = rounds.get(r).indexOf(m);
+            if (i >= 0) win(r, i, winner);
+        }
+    }
+
+    /** Abandon ou forfait : l'adversaire gagne, tout de suite ou dès qu'il est connu. */
+    public void forfeit(UUID p) {
+        out.add(p);
+        lastMatch(p).filter(Match::playable).ifPresent(m -> setWinner(m, m.opponent(p)));
+    }
+
+    /** Annule le forfait d'un joueur qui attend encore son adversaire. */
+    public boolean pardon(UUID p) { return lastMatch(p).filter(m -> m.winner == null).isPresent() && out.remove(p); }
+
+    private void win(int r, int i, UUID winner) {
+        Match m = rounds.get(r).get(i);
+        if (winner.equals(m.winner)) return;
+        m.winner = winner;
+        for (; r + 1 < rounds.size(); r++, i /= 2) {
+            Match next = rounds.get(r + 1).get(i / 2);
+            UUID arriving = rounds.get(r).get(i).winner;
+            if (i % 2 == 0) next.a = arriving; else next.b = arriving;
+            boolean decided = next.winner != null;
+            next.clear();
+            if (next.playable() && (out.contains(next.a) || out.contains(next.b))) {
+                win(r + 1, i / 2, out.contains(next.a) ? next.b : next.a);
+                return;
+            }
+            if (!decided) return;                                     // plus loin, rien ne dépendait de ce match
+        }
+    }
+
+    public JsonObject toJson() {
+        JsonObject o = new JsonObject();
+        o.addProperty("name", name);
+        o.add("rules", rules.toJson());
+        JsonArray re = new JsonArray(), all = new JsonArray();
+        rewards.forEach(r -> re.add(r.toJson()));
+        o.add("rewards", re);
+        o.add("players", ids(players));
+        o.add("out", ids(out));
+        for (List<Match> round : rounds) {
+            JsonArray ro = new JsonArray();
+            for (Match m : round) {
+                JsonObject e = new JsonObject();
+                if (m.a != null) e.addProperty("a", m.a.toString());
+                if (m.b != null) e.addProperty("b", m.b.toString());
+                if (m.winner != null) e.addProperty("winner", m.winner.toString());
+                e.addProperty("wins_a", m.winsA);
+                e.addProperty("wins_b", m.winsB);
+                e.addProperty("draws", m.draws);
+                ro.add(e);
+            }
+            all.add(ro);
+        }
+        o.add("rounds", all);
+        return o;
+    }
+
+    private static JsonArray ids(Set<UUID> set) {
+        JsonArray a = new JsonArray();
+        set.forEach(u -> a.add(u.toString()));
+        return a;
+    }
+
+    /** Tournoi tout neuf envoyé par l'écran de création : seuls le nom, les règles et les récompenses sont lus. */
+    public static Tournament fromDraft(JsonObject o) {
+        List<Reward> rewards = new ArrayList<>();
+        for (JsonElement e : o.getAsJsonArray("rewards")) rewards.add(Reward.fromJson(e.getAsJsonObject()));
+        return new Tournament(o.get("name").getAsString(), Rules.fromJson(o.getAsJsonObject("rules")), rewards);
+    }
+
+    public static Tournament fromJson(JsonObject o) {
+        Tournament t = fromDraft(o);
+        for (JsonElement e : o.getAsJsonArray("players")) t.players.add(UUID.fromString(e.getAsString()));
+        for (JsonElement e : o.getAsJsonArray("out")) t.out.add(UUID.fromString(e.getAsString()));
+        for (JsonElement round : o.getAsJsonArray("rounds")) {
+            List<Match> ro = new ArrayList<>();
+            for (JsonElement e : round.getAsJsonArray()) {
+                JsonObject j = e.getAsJsonObject();
+                Match m = new Match();
+                m.a = id(j, "a");
+                m.b = id(j, "b");
+                m.winner = id(j, "winner");
+                m.winsA = j.get("wins_a").getAsInt();
+                m.winsB = j.get("wins_b").getAsInt();
+                m.draws = j.get("draws").getAsInt();
+                ro.add(m);
+            }
+            t.rounds.add(ro);
+        }
+        return t;
+    }
+
+    private static UUID id(JsonObject o, String key) { return o.has(key) ? UUID.fromString(o.get(key).getAsString()) : null; }
+}

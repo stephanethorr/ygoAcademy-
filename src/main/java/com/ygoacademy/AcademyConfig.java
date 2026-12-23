@@ -19,6 +19,8 @@ public final class AcademyConfig {
     public int teleportation_delai_secondes = 30;
     /** Joueurs affichés par dortoir sur un hologramme. */
     public int hologramme_joueurs_par_dortoir = 5;
+    /** Joueur attendu mais déconnecté : forfait après ce délai. */
+    public int tournoi_absence_minutes = 5;
 
     public static AcademyConfig get() { return current; }
     public ZoneId zone() { return ZoneId.of(fuseau_horaire); }
@@ -32,6 +34,7 @@ public final class AcademyConfig {
             read.zone();                                                       // fuseau inconnu : refusé ici
             read.teleportation_delai_secondes = Math.max(0, read.teleportation_delai_secondes);
             read.hologramme_joueurs_par_dortoir = Math.clamp(read.hologramme_joueurs_par_dortoir, 0, 20);
+            read.tournoi_absence_minutes = Math.max(1, read.tournoi_absence_minutes);
             current = read;
             return true;
         } catch (IOException | RuntimeException e) {

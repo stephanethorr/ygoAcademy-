@@ -1,0 +1,159 @@
+package com.ygoacademy;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.ygoacademy.logic.Reward;
+import com.ygoacademy.logic.Rules;
+import com.ygoacademy.logic.Tournament;
+import com.ygocraft.mod.api.YgoApi;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.SplittableRandom;
+import java.util.UUID;
+
+import static com.ygoacademy.AcademyCommands.admin;
+import static com.ygoacademy.AcademyCommands.error;
+import static com.ygoacademy.AcademyCommands.player;
+import static com.ygoacademy.AcademyCommands.readPlayer;
+import static com.ygoacademy.AcademyCommands.run;
+import static com.ygoacademy.AcademyCommands.tr;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+/** {@code /academie tournoi …}. « creer » et « regles enregistrer » reçoivent le JSON préparé par l'écran de création. */
+final class TournamentCommands {
+    private TournamentCommands() {}
+
+    private static final int MAX_PRESETS = 50;
+
+    static LiteralArgumentBuilder<CommandSourceStack> root() {
+        return literal("tournoi").executes(ctx -> {
+                    ServerPlayer p = ctx.getSource().getPlayer();
+                    if (p != null && AcademyNet.open(p, AcademyNet.OPEN_TOURNAMENT)) return 1;
+                    return run(ctx, c -> Component.literal(tournament().name()));
+                })
+                .then(literal("inscription").executes(ctx -> run(ctx, c -> {
+                    UUID id = c.getSource().getPlayerOrException().getUUID();
+                    Tournament t = tournament();
+                    if (t.started()) throw error("tournament.error.started");
+                    Component problem = Tournaments.deckProblem(t.rules(), id);
+                    if (problem != null) throw new SimpleCommandExceptionType(problem).create();
+                    if (!t.register(id)) throw error("tournament.error.already_registered");
+                    AcademyStore.changed();
+                    return tr("tournament.registered", t.name());
+                })))
+                .then(literal("desinscription").executes(ctx -> run(ctx, c -> {
+                    if (!tournament().unregister(c.getSource().getPlayerOrException().getUUID())) throw error("tournament.error.not_registered");
+                    AcademyStore.changed();
+                    return tr("tournament.unregistered");
+                })))
+                .then(literal("abandonner").executes(ctx -> run(ctx, c -> forfeit(c.getSource().getPlayerOrException().getUUID()))))
+                .then(admin("creer").then(argument("tournoi", StringArgumentType.greedyString()).executes(ctx -> run(ctx, TournamentCommands::create))))
+                .then(admin("lancer").executes(ctx -> run(ctx, c -> {
+                    Tournament t = tournament();
+                    if (t.started()) throw error("tournament.error.started");
+                    if (t.players().size() < 2) throw error("tournament.error.too_few");
+                    Tournaments.everyone(tr("tournament.started", t.name(), t.players().size()));
+                    Tournaments.change(() -> t.start(new SplittableRandom()));
+                    return tr("tournament.launched");
+                })))
+                .then(admin("gagnant").then(player().executes(ctx -> run(ctx, c -> {
+                    var target = readPlayer(c);
+                    Tournament t = running();
+                    if (t.pardon(target.player())) {
+                        AcademyStore.changed();
+                        return tr("tournament.pardoned", target.name());
+                    }
+                    var m = t.lastMatch(target.player()).filter(x -> x.a() != null && x.b() != null).orElseThrow(() -> error("tournament.error.no_match", target.name()));
+                    Tournaments.change(() -> t.setWinner(m, target.player()));
+                    return tr("tournament.winner_set", target.name());
+                }))))
+                .then(admin("forfait").then(player().executes(ctx -> run(ctx, c -> forfeit(readPlayer(c).player())))))
+                .then(admin("annuler").executes(ctx -> run(ctx, c -> tr("tournament.confirm_cancel")))
+                        .then(literal("confirmer").executes(ctx -> run(ctx, c -> {
+                            Component done = tr("tournament.cancelled", tournament().name());
+                            AcademyStore.state().tournament = null;
+                            AcademyStore.changed();
+                            return done;
+                        }))))
+                .then(admin("regles")
+                        .then(literal("enregistrer").then(argument("regles", StringArgumentType.greedyString()).executes(ctx -> run(ctx, c -> {
+                            var presets = AcademyStore.state().presets;
+                            try {
+                                JsonObject o = json(c, "regles");
+                                String name = o.get("name").getAsString().strip();
+                                Rules rules = Rules.fromJson(o.getAsJsonObject("rules"));
+                                if (name.isEmpty() || name.length() > Tournament.MAX_NAME || presets.size() >= MAX_PRESETS && !presets.containsKey(name)) throw new IllegalArgumentException();
+                                presets.put(name, rules);
+                                AcademyStore.changed();
+                                return tr("tournament.preset_saved", name);
+                            } catch (RuntimeException e) {
+                                throw error("tournament.error.draft");
+                            }
+                        }))))
+                        .then(literal("supprimer").then(argument("nom", StringArgumentType.greedyString())
+                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(AcademyStore.state().presets.keySet(), b))
+                                .executes(ctx -> run(ctx, c -> {
+                                    String name = StringArgumentType.getString(c, "nom");
+                                    if (AcademyStore.state().presets.remove(name) == null) throw error("tournament.error.unknown_preset");
+                                    AcademyStore.changed();
+                                    return tr("tournament.preset_deleted", name);
+                                })))));
+    }
+
+    private static JsonObject json(CommandContext<CommandSourceStack> c, String argument) {
+        return JsonParser.parseString(StringArgumentType.getString(c, argument)).getAsJsonObject();
+    }
+
+    private static Component create(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        Tournament old = AcademyStore.state().tournament;
+        if (old != null && !old.finished()) throw error("tournament.error.exists", old.name());
+        try {
+            Tournament t = Tournament.fromDraft(json(c, "tournoi"));
+            var cards = YgoApi.get().cards();
+            for (Reward r : t.rewards()) {
+                if (r.kind() == Reward.Kind.CARD) cards.find(Long.parseLong(r.ref())).orElseThrow();
+                if (r.kind() == Reward.Kind.BOOSTER) cards.set(r.ref()).orElseThrow();
+            }
+            AcademyStore.state().tournament = t;
+        } catch (RuntimeException e) {
+            throw error("tournament.error.draft");
+        }
+        AcademyStore.changed();
+        Tournaments.everyone(tr("tournament.open", Tournaments.current().name()));
+        return tr("tournament.created");
+    }
+
+    private static Tournament tournament() throws CommandSyntaxException {
+        Tournament t = AcademyStore.state().tournament;
+        if (t == null) throw error("tournament.none");
+        return t;
+    }
+
+    /** Une fois fini, les récompenses sont parties : plus rien ne se corrige. */
+    private static Tournament running() throws CommandSyntaxException {
+        Tournament t = tournament();
+        if (!t.started() || t.finished()) throw error("tournament.error.not_running");
+        return t;
+    }
+
+    private static Component forfeit(UUID player) throws CommandSyntaxException {
+        Component name = Component.literal(AcademyStore.state().roster.name(player));
+        Tournament t = tournament();
+        if (!t.players().contains(player)) throw error("tournament.error.not_registered");
+        if (t.unregister(player)) AcademyStore.changed();
+        else {
+            running();
+            Tournaments.change(() -> t.forfeit(player));
+        }
+        return tr("tournament.forfeited", name);
+    }
+}

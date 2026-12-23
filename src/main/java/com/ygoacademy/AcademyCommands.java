@@ -14,6 +14,8 @@ import com.ygoacademy.logic.Gift;
 import com.ygoacademy.logic.Period;
 import com.ygoacademy.logic.Points;
 import com.ygoacademy.logic.Roster;
+import com.ygocraft.core.catalog.CardSetInfo;
+import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -33,10 +35,10 @@ import static net.minecraft.commands.Commands.literal;
 public final class AcademyCommands {
     private AcademyCommands() {}
 
-    private interface Action { Component run(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException; }
+    interface Action { Component run(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException; }
 
     /** Cible d'un don ou de points : un joueur connu (connecté ou non), ou un dortoir entier. */
-    private record Target(UUID player, Dorm dorm, Component name) {
+    record Target(UUID player, Dorm dorm, Component name) {
         List<UUID> players() { return player != null ? List.of(player) : state().roster.members(dorm); }
     }
     private interface TargetReader { Target read(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException; }
@@ -61,6 +63,8 @@ public final class AcademyCommands {
                 .then(points())
                 .then(admin("argent").then(money("donner", 1)).then(money("retirer", -1)))
                 .then(admin("carte").then(literal("donner").then(cardTarget("joueur")).then(cardTarget("dortoir"))))
+                .then(admin("booster").then(literal("donner").then(boosterTarget("joueur")).then(boosterTarget("dortoir"))))
+                .then(TournamentCommands.root())
                 .then(hologram())
                 .then(admin("recharger").executes(ctx -> run(ctx, c -> {
                     if (!AcademyConfig.load()) throw error("config.error");
@@ -161,6 +165,22 @@ public final class AcademyCommands {
                         })))));
     }
 
+    private static LiteralArgumentBuilder<CommandSourceStack> boosterTarget(String word) {
+        boolean one = word.equals("joueur");
+        TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
+        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99))
+                .then(argument("extension", StringArgumentType.greedyString())
+                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(YgoApi.get().cards().sets().stream().map(CardSetInfo::code), b))
+                        .executes(ctx -> run(ctx, c -> {
+                            Target t = reader.read(c);
+                            int count = IntegerArgumentType.getInteger(c, "nombre");
+                            var set = YgoApi.get().cards().set(StringArgumentType.getString(c, "extension").strip()).orElse(null);
+                            if (set == null) throw error("error.unknown_set");
+                            Gifts.send(c.getSource().getServer(), t.players().stream().map(u -> Gift.booster(u, set.code(), count)).toList());
+                            return sent("gift.booster_sent", count + " × " + set.name(), t);
+                        })))));
+    }
+
     private static Component sent(String key, String what, Target t) throws CommandSyntaxException {
         if (t.players().isEmpty()) throw error("error.empty_dorm", t.name());
         return tr(key, what, t.name());
@@ -217,7 +237,7 @@ public final class AcademyCommands {
 
     private static int showRanking(CommandContext<CommandSourceStack> ctx, Period period) {
         ServerPlayer player = ctx.getSource().getPlayer();
-        if (player == null || !AcademyNet.open(player, period)) ctx.getSource().sendSuccess(() -> Holograms.text(period), false);
+        if (player == null || !AcademyNet.open(player, period.name())) ctx.getSource().sendSuccess(() -> Holograms.text(period), false);
         return 1;
     }
 
@@ -270,9 +290,9 @@ public final class AcademyCommands {
 
     // ------------------------------------------------------------------ aides
 
-    private static LiteralArgumentBuilder<CommandSourceStack> admin(String word) { return literal(word).requires(hasPermission(LEVEL_GAMEMASTERS)); }
+    static LiteralArgumentBuilder<CommandSourceStack> admin(String word) { return literal(word).requires(hasPermission(LEVEL_GAMEMASTERS)); }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, String> player() {
+    static RequiredArgumentBuilder<CommandSourceStack, String> player() {
         return argument("joueur", StringArgumentType.word()).suggests((ctx, b) -> SharedSuggestionProvider.suggest(state().roster.knownNames(), b));
     }
 
@@ -280,7 +300,7 @@ public final class AcademyCommands {
         return argument("dortoir", StringArgumentType.word()).suggests((ctx, b) -> SharedSuggestionProvider.suggest(Stream.of(Dorm.values()).map(Dorm::command), b));
     }
 
-    private static Target readPlayer(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+    static Target readPlayer(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         String name = StringArgumentType.getString(c, "joueur");
         UUID id = state().roster.findByName(name).orElse(null);
         if (id == null) throw error("error.unknown_player", name);
@@ -293,11 +313,11 @@ public final class AcademyCommands {
         return new Target(null, d, Teams.name(d));
     }
 
-    private static Component tr(String key, Object... args) { return Component.translatable("ygoacademy." + key, args); }
+    static Component tr(String key, Object... args) { return Component.translatable("ygoacademy." + key, args); }
 
-    private static CommandSyntaxException error(String key, Object... args) { return new SimpleCommandExceptionType(tr(key, args)).create(); }
+    static CommandSyntaxException error(String key, Object... args) { return new SimpleCommandExceptionType(tr(key, args)).create(); }
 
-    private static int run(CommandContext<CommandSourceStack> ctx, Action action) throws CommandSyntaxException {
+    static int run(CommandContext<CommandSourceStack> ctx, Action action) throws CommandSyntaxException {
         Component done = action.run(ctx);
         ctx.getSource().sendSuccess(() -> done, false);
         return 1;

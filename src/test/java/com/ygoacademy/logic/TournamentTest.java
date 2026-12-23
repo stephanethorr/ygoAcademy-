@@ -1,0 +1,198 @@
+package com.ygoacademy.logic;
+
+import com.ygoacademy.logic.Rules.Range;
+import com.ygocraft.core.deck.Deck;
+import com.ygocraft.engine.card.Attribute;
+import com.ygocraft.engine.card.CardData;
+import com.ygocraft.engine.card.MonsterData;
+import com.ygocraft.engine.card.MonsterFrame;
+import com.ygocraft.engine.card.MonsterRace;
+import com.ygocraft.engine.card.SpellType;
+import com.ygocraft.engine.card.TrapType;
+import org.junit.jupiter.api.Test;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TournamentTest {
+    private final SplittableRandom rng = new SplittableRandom(5);
+
+    private static UUID id(int n) { return new UUID(1, n); }
+
+    private static Rules limits(Set<String> banned, Range atk, Range def, Range level, Set<Long> cards) {
+        return rules(banned, atk, def, level, Range.ANY, cards, 1);
+    }
+
+    private static Rules rules(Set<String> banned, Range atk, Range def, Range level, Range main, Set<Long> cards, int bestOf) {
+        return new Rules(banned, atk, def, level, main, cards, 0, bestOf);
+    }
+
+    private static Rules free(int bestOf) { return rules(Set.of(), Range.ANY, Range.ANY, Range.ANY, Range.ANY, Set.of(), bestOf); }
+    private Tournament started(int players, int bestOf, int seed) {
+        Tournament t = new Tournament("Coupe", free(bestOf), List.of(new Reward(1, true, Reward.Kind.CARD, 2, "46986414")));
+        for (int i = 0; i < players; i++) assertTrue(t.register(id(i)));
+        t.start(new SplittableRandom(seed));
+        return t;
+    }
+
+    private static Tournament.Match next(Tournament t) {
+        return t.rounds().stream().flatMap(List::stream).filter(Tournament.Match::playable).findFirst().orElse(null);
+    }
+
+    @Test void anyNumberOfPlayersGivesOneWinner() {
+        for (int n = 2; n <= 70; n++) {
+            Tournament t = started(n, 1, n);
+            Set<UUID> seen = new HashSet<>();
+            for (Tournament.Match m : t.rounds().getFirst()) {
+                assertNotNull(m.a(), "jamais deux places vides");
+                seen.add(m.a());
+                if (m.b() != null) seen.add(m.b()); else assertEquals(m.a(), m.winner(), "exempté");
+            }
+            assertEquals(n, seen.size());
+            int duels = 0;
+            for (Tournament.Match m; (m = next(t)) != null; duels++) t.report(m, m.b(), rng);
+            assertEquals(n - 1, duels, "un éliminé par duel");
+            assertTrue(t.finished());
+        }
+    }
+
+    @Test void byesAreDrawnAtRandom() {
+        Set<UUID> exempt = new HashSet<>();
+        for (int s = 0; s < 60; s++) started(3, 1, s).rounds().getFirst().stream().filter(m -> m.b() == null).forEach(m -> exempt.add(m.a()));
+        assertEquals(3, exempt.size());
+    }
+
+    @Test void bestOfThreeAndDraws() {
+        Tournament t = started(2, 3, 1);
+        var m = next(t);
+        t.report(m, m.a(), rng);
+        t.report(m, null, rng);
+        t.report(m, m.b(), rng);
+        t.report(m, null, rng);
+        assertNull(m.winner(), "deux nuls, mais pas de suite");
+        t.report(m, m.b(), rng);
+        assertEquals(m.b(), t.winner().orElseThrow());
+        t = started(2, 1, 1);
+        m = next(t);
+        t.report(m, null, rng);
+        assertTrue(m.playable());
+        t.report(m, null, rng);
+        assertTrue(t.finished(), "deux nuls de suite : tirage au sort");
+    }
+
+    @Test void forfeitCountsNowOrLater() {
+        Tournament t = started(4, 1, 2);
+        var first = t.rounds().getFirst().get(0);
+        var second = t.rounds().getFirst().get(1);
+        UUID finalist = first.a();
+        t.report(first, finalist, rng);
+        t.forfeit(finalist);                                          // il attend son adversaire
+        assertFalse(t.finished());
+        assertTrue(t.pardon(finalist) && t.out().isEmpty() && !t.pardon(finalist), "forfait annulé pendant l'attente");
+        t.forfeit(finalist);
+        t.report(second, second.b(), rng);
+        assertEquals(second.b(), t.winner().orElseThrow());
+    }
+
+    @Test void correctionReplaysWhatDependedOnIt() {
+        Tournament t = started(8, 1, 3);
+        var quarter = t.rounds().get(0).get(0);
+        UUID wrong = quarter.a(), right = quarter.b();
+        for (int i = 0; i < 4; i++) t.report(t.rounds().get(0).get(i), t.rounds().get(0).get(i).a(), rng);
+        var semi = t.rounds().get(1).get(0);
+        var otherSemi = t.rounds().get(1).get(1);
+        t.report(semi, wrong, rng);
+        t.report(otherSemi, otherSemi.a(), rng);
+        t.setWinner(quarter, right);
+        assertTrue(semi.playable() && semi.has(right) && !semi.has(wrong), "demi-finale à rejouer");
+        var finale = t.rounds().get(2).getFirst();
+        assertFalse(finale.playable() && finale.has(wrong));
+        assertEquals(otherSemi.a(), otherSemi.winner(), "l'autre moitié ne change pas");
+        t.report(semi, right, rng);
+        assertTrue(finale.playable() && finale.has(right));
+    }
+
+    @Test void rewardedPlacesAndForfeitCorrection() {
+        Tournament t = started(5, 1, 6);
+        for (Tournament.Match m; (m = next(t)) != null; ) t.report(m, m.a(), rng);
+        var last = t.rounds().getLast().getFirst();
+        assertEquals(Set.of(last.a()), t.placed(1));
+        assertEquals(Set.of(last.b()), t.placed(2));
+        assertEquals(5, t.placed(0).size());
+        Tournament u = started(4, 1, 6);
+        var m = next(u);
+        u.forfeit(m.a());
+        u.setWinner(m, m.a());
+        assertEquals(m.a(), m.winner());
+        assertTrue(u.out().isEmpty(), "l'admin annule un forfait");
+    }
+
+    @Test void readsSavesOfTheFirstVersion() {
+        AcademyState s = new AcademyState(java.time.LocalDate.of(2026, 12, 23));
+        s.gifts.add(Gift.card(id(1), 46986414, 2));
+        var json = s.toJson();
+        json.remove("presets");
+        var gift = json.getAsJsonArray("gifts").get(0).getAsJsonObject();
+        gift.remove("ref");
+        gift.addProperty("card", 46986414L);
+        assertEquals("46986414", AcademyState.fromJson(json).gifts.getFirst().ref());
+    }
+
+    @Test void savedAndReloaded() {
+        Tournament t = started(6, 3, 4);
+        var m = next(t);
+        t.report(m, m.a(), rng);
+        t.forfeit(m.b());
+        assertEquals(t.toJson(), Tournament.fromJson(t.toJson()).toJson());
+        AcademyState s = new AcademyState(java.time.LocalDate.of(2026, 12, 23));
+        s.tournament = t;
+        s.presets.put("Sans Fusion", limits(Set.of("fusion"), new Range(0, 1500), Range.ANY, Range.ANY, Set.of(7L)));
+        assertEquals(s.toJson(), AcademyState.fromJson(s.toJson()).toJson());
+    }
+
+    private static final CardData VANILLA = monster(1, MonsterFrame.NORMAL, Attribute.DARK, MonsterRace.SPELLCASTER, 7, 2500, 2100),
+            EFFECT = monster(2, MonsterFrame.EFFECT, Attribute.LIGHT, MonsterRace.DRAGON, 4, MonsterData.UNKNOWN_STAT, 0),
+            FUSION = monster(3, MonsterFrame.FUSION, Attribute.WIND, MonsterRace.DRAGON, 6, 1800, 900),
+            FIELD = CardData.spell(4, "Terrain", SpellType.FIELD, "x"), COUNTER = CardData.trap(5, "Contre", TrapType.COUNTER, "x");
+
+    private static CardData monster(long id, MonsterFrame f, Attribute a, MonsterRace r, int level, int atk, int def) {
+        return CardData.monster(id, "M" + id, new MonsterData(f, Set.of(), a, r, level, atk, def), "Matériels");
+    }
+
+    @Test void everyRuleRefusesTheRightCards() {
+        Map<String, List<CardData>> expected = Map.of("fusion", List.of(FUSION), "normal", List.of(VANILLA), "effect", List.of(EFFECT),
+                "race_dragon", List.of(EFFECT, FUSION), "attribute_dark", List.of(VANILLA), "spell", List.of(FIELD), "spell_field", List.of(FIELD),
+                "spell_equip", List.of(), "trap_counter", List.of(COUNTER), "trap", List.of(COUNTER));
+        expected.forEach((rule, cards) -> assertEquals(cards, refused(limits(Set.of(rule), Range.ANY, Range.ANY, Range.ANY, Set.of())), rule));
+        assertEquals(List.of(VANILLA), refused(limits(Set.of(), new Range(Rules.NONE, 1800), Range.ANY, Range.ANY, Set.of())), "ATK « ? » acceptée");
+        assertEquals(List.of(EFFECT, FUSION), refused(limits(Set.of(), Range.ANY, new Range(1000, Rules.NONE), Range.ANY, Set.of())));
+        assertEquals(List.of(VANILLA, EFFECT), refused(limits(Set.of(), Range.ANY, Range.ANY, new Range(5, 6), Set.of())));
+        assertEquals(List.of(FIELD), refused(limits(Set.of(), Range.ANY, Range.ANY, Range.ANY, Set.of(4L))));
+    }
+
+    private static List<CardData> refused(Rules l) {
+        return java.util.stream.Stream.of(VANILLA, EFFECT, FUSION, FIELD, COUNTER).filter(c -> l.refusal(c) != null).toList();
+    }
+
+    @Test void deckProblemsNameTheCards() {
+        Rules l = rules(Set.of("fusion"), Range.ANY, Range.ANY, Range.ANY, new Range(40, 45), Set.of(), 1);
+        Deck deck = new Deck("d", "Deck", Collections.nCopies(46, 1L), List.of(3L), List.of(5L));
+        assertEquals(List.of(new Rules.Problem(0, "main"), new Rules.Problem(3, "fusion")),
+                l.check(deck, i -> i == 1 ? VANILLA : FUSION));
+    }
+
+    @Test void badDraftsAreRefused() {
+        var json = started(2, 1, 1).toJson();
+        json.getAsJsonObject("rules").getAsJsonArray("banned").add("n'importe quoi");
+        assertThrows(RuntimeException.class, () -> Tournament.fromDraft(json));
+        assertThrows(RuntimeException.class, () -> new Reward(1, false, Reward.Kind.CARD, 1000, "1"));
+        assertThrows(RuntimeException.class, () -> new Tournament(" ", free(1), List.of()));
+    }
+}

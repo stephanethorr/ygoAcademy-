@@ -9,31 +9,21 @@
 
 ## Où on en est
 
-- [x] Équipes, dortoirs, argent et cartes, points, classements, hologrammes, écran `/academie`.
-- [ ] **Quand YGOCraft aura livré `docs/BESOINS_YGOCRAFT.md`** (`YgoApi.API_VERSION` = 2) :
-  - boosters dans l'onglet Donner et `/academie booster` (B3) ;
-  - `Gifts` passe à `grantOnce` (B4) ; `Dorms` passe à `isDueling` (B2). Chercher `shortcut:` dans le code.
-- [ ] **Tournois**, cahier des charges ci-dessous.
+Tout marche : équipes, dortoirs, dons, points, classements, hologrammes, tournois (création, inscriptions, arbre, récompenses).
 
-## Tournois : ce que veut le propriétaire
+Reste à faire **quand YGOCraft aura livré `docs/BESOINS_YGOCRAFT.md`** (`YgoApi.API_VERSION` = 2). Chercher `shortcut:` dans le code :
+- [ ] Duels de tournoi lancés tout seuls avec `startDuel` (B1) : LP de départ, le perdant de la manche commence la suivante, jamais de
+      deck de prêt, `validateDeck` (B5). Retirer alors « (à venir) » de `ui.lp` et « (pas encore appliqué) » de `ui.lp_line`.
+- [ ] Boosters remis (B3) : la file de dons les garde déjà. `Gift.ref` = code de l'extension ; retrouver le booster par ses `sets()`.
+- [ ] `Gifts` passe à `grantOnce` (B4) ; `Dorms` passe à `isDueling` (B2).
 
-- N'importe qui affronte n'importe qui, même dortoir ou non. L'admin crée le tournoi dans un écran ; inscription par écran ou commande.
-- Élimination directe avec n'importe quel nombre de joueurs : exemptions tirées au sort, jamais deux places vides face à face.
-- Écran de l'arbre visible par tous ; duels lancés par le mod, résultats enregistrés tout seuls.
-- Abandon, déconnexion (délai puis forfait), match nul, annulation et correction par un admin, reprise après un redémarrage.
-- Règles combinables : interdire Fusion, Rituel, Synchro, Xyz, Lien, Pendule ; monstres à effet ou normaux ; ATK/DEF min et max ;
-  Niveau ; Attributs ; Types ; Magies, Pièges et sous-types ; cartes précises (avec recherche) ; taille du deck ; LP de départ ;
-  match en 1 ou 3 manches. Jeux de règles enregistrables.
-- Récompenses au choix : argent, points de dortoir, cartes, boosters ; pour le joueur ou pour toute son équipe.
-- Deck vérifié à l'inscription ET avant chaque duel, avec la liste des cartes en cause. Jamais de deck aléatoire.
+## Tournois : décisions retenues
 
-Décisions retenues :
-- match nul rejoué, tirage au sort après 2 nuls de suite ;
-- 3 manches sans Side Deck, le perdant commence la manche suivante ;
-- taille du deck : seulement plus stricte que le serveur ;
-- l'argent normal des duels reste donné en plus ;
-- un seul tournoi à la fois ;
-- absent : 5 minutes (réglable) puis forfait ;
-- duel coupé par un redémarrage : rejoué, les manches finies sont gardées.
+- Match nul rejoué, tirage au sort après 2 nuls de suite. 3 manches sans Side Deck.
+- Taille du deck : seulement plus stricte que le serveur. L'argent normal des duels reste donné en plus.
+- Un seul tournoi à la fois. Absent : 5 minutes (réglable) puis forfait, seulement si l'adversaire est connecté.
+- Duel coupé par un redémarrage : rejoué, les manches finies sont gardées.
+- Récompenses : 1er, 2e ou tous ; au joueur ou à son dortoir (points : une fois au dortoir ; le reste : à chaque membre).
+- Une fois le tournoi fini, les récompenses sont parties : plus de correction.
 
 Points donnés à un dortoir : une seule fois, sur la ligne « Dortoir », pas à chaque membre.

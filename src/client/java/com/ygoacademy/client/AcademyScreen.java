@@ -3,29 +3,27 @@ package com.ygoacademy.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.ygoacademy.AcademyNet;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Period;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * Écran de l'académie : classements pour tous, et trois onglets d'administration. Il n'affiche que ce que le serveur envoie, et
+ * Écran de l'académie : classements et tournoi pour tous, et trois onglets d'administration. Il n'affiche que ce que le serveur envoie, et
  * agit seulement par les commandes {@code /academie}.
  */
-public final class AcademyScreen extends Screen {
-    public enum Tab { RANKING, GIVE, TEAMS, HOLOGRAMS }
-    private enum Kind { POINTS, MONEY, CARD }
+public final class AcademyScreen extends BaseScreen {
+    public enum Tab { RANKING, TOURNAMENT, GIVE, TEAMS, HOLOGRAMS }
+    private enum Kind { POINTS, MONEY, CARD, BOOSTER }
 
-    private static final int PAD = 8, BTN = 16, ROW = 12, MESSAGE_TICKS = 120;
+    private static final int ROW = 12;
 
     private JsonObject view;
     private Tab tab = Tab.RANKING;
@@ -34,13 +32,11 @@ public final class AcademyScreen extends Screen {
     /** Cible choisie : pseudo, ou mot de commande d'un dortoir. */
     private String targetPlayer;
     private Dorm targetDorm;
-    private String playerFilter = "", cardFilter = "", amount = "10";
-    private JsonArray cards = new JsonArray();
-    private long card;
-    private String confirming;
-    private int scroll, cardScroll, ticks, messageTicks;
-    private Component message;
-    private int x, y, w, h, top;                                   // cadre ; top = sous les onglets
+    private String playerFilter = "", amount = "10";
+    private final Map<String, String> cards = new LinkedHashMap<>(), boosters = new LinkedHashMap<>();
+    private final TournamentView tournament = new TournamentView(this);
+    /** Gardé tant que cet écran est ouvert : revenir en arrière ne perd pas le tournoi en préparation. */
+    private TournamentEditor editor;
 
     public AcademyScreen(JsonObject view, Period period) {
         super(Component.translatable("ygoacademy.ui.title"));
@@ -48,99 +44,34 @@ public final class AcademyScreen extends Screen {
         this.period = period;
     }
 
-    void receive(JsonObject json) {
-        if (json.get("type").getAsString().equals("cards")) {
-            if (!json.get("query").getAsString().equals(cardFilter)) return;             // réponse à une recherche déjà remplacée
-            cards = json.getAsJsonArray("cards");
-            cardScroll = 0;
-        } else if (json.equals(view)) return;                                            // rien de neuf : garder la saisie en cours
-        else view = json;
-        rebuildKeepingFocus();
+    @Override
+    void receiveView(JsonObject json) {
+        if (json.equals(view)) return;                             // rien de neuf : garder la saisie en cours
+        view = json;
+        refresh();
     }
 
-    void showMessage(Component m) { message = m; messageTicks = MESSAGE_TICKS; }
+    JsonObject view() { return view; }
 
-    private static MutableComponent tr(String key, Object... args) { return Component.translatable("ygoacademy." + key, args); }
-    private static MutableComponent dormName(Dorm d) { return Component.translatable(d.translationKey()); }
-    private static String number(long n) { return String.format(Locale.ROOT, "%,d", n).replace(',', ' '); }
+    void openEditor() {
+        if (editor == null) editor = new TournamentEditor(this);
+        minecraft.gui.setScreen(editor);
+    }
+
     private boolean admin() { return view.get("admin").getAsBoolean(); }
     private Dorm myDorm() { return view.has("dorm") ? Dorm.valueOf(view.get("dorm").getAsString()) : null; }
 
-    private void command(String command) { minecraft.player.connection.sendCommand("academie " + command); request("refresh", ""); }
-    private void request(String what, String arg) { ClientPlayNetworking.send(new AcademyNet.Request(what, arg)); }
-
-    @Override public boolean isPauseScreen() { return false; }
-
-    @Override
-    public void tick() {
-        if (++ticks % 20 == 0) request("refresh", "");
-        if (messageTicks > 0) messageTicks--;
-    }
-
-    // ------------------------------------------------------------------ mise en page
-
-    private EditBox focusedBox;
-    private String focusedName;
-
-    private void rebuildKeepingFocus() {
-        String name = getFocused() instanceof EditBox ? focusedName() : null;
-        int cursor = getFocused() instanceof EditBox b ? b.getCursorPosition() : 0;
-        focusedName = name;
-        focusedBox = null;
-        rebuildWidgets();
-        if (focusedBox != null) {
-            setFocused(focusedBox);
-            focusedBox.moveCursorTo(cursor, false);
-        }
-        focusedName = null;
-    }
-
-    private String focusedName() { return getFocused() instanceof EditBox b ? b.getMessage().getString() : null; }
-
-    private void refresh() { rebuildKeepingFocus(); }
-
-    private void button(int bx, int by, int bw, Component label, int accent, boolean selected, boolean active, Runnable press) {
-        var b = new Ui.Btn(bx, by, bw, BTN, label, accent, selected, press);
-        b.active = active;
-        addRenderableWidget(b);
-    }
-
-    /** Bouton à deux clics pour ce qui ne s'annule pas. */
-    private void confirmButton(int bx, int by, int bw, String key, String command) {
-        boolean sure = key.equals(confirming);
-        button(bx, by, bw, tr(sure ? "ui.sure" : key), sure ? 0xFFFF5555 : Ui.GOLD, sure, true, () -> {
-            confirming = sure ? null : key;
-            if (sure) command(command);
-            refresh();
-        });
-    }
-
-    private void box(int bx, int by, int bw, String hintKey, String value, int max, java.util.function.Consumer<String> changed) {
-        EditBox e = new EditBox(font, bx, by, bw, BTN, tr(hintKey));
-        e.setMaxLength(max);
-        e.setHint(tr(hintKey).withStyle(EditBox.SEARCH_HINT_STYLE));
-        e.setValue(value);
-        e.setResponder(changed);
-        addRenderableWidget(e);
-        if (tr(hintKey).getString().equals(focusedName)) focusedBox = e;
-    }
-
     @Override
     protected void init() {
-        w = Math.min(width - 12, 420);
-        h = Math.min(height - 12, 250);
-        x = (width - w) / 2;
-        y = (height - h) / 2;
-        top = y + 46;
-        if (!admin()) tab = Tab.RANKING;
-        List<Tab> tabs = admin() ? List.of(Tab.values()) : List.of();
-        int tw = tabs.isEmpty() ? 0 : (w - 2 * PAD - 3 * (tabs.size() - 1)) / tabs.size();
-        for (int i = 0; i < tabs.size(); i++) {
-            Tab t = tabs.get(i);
-            button(x + PAD + i * (tw + 3), y + 24, tw, tr("ui.tab." + t.name().toLowerCase(Locale.ROOT)), Ui.GOLD, tab == t, true, () -> show(t));
-        }
+        frame();
+        if (!admin() && tab != Tab.TOURNAMENT) tab = Tab.RANKING;
+        List<Choice> tabs = new ArrayList<>();
+        for (Tab t : admin() ? Tab.values() : new Tab[]{Tab.RANKING, Tab.TOURNAMENT})
+            tabs.add(new Choice(tr("ui.tab." + t.name().toLowerCase(Locale.ROOT)), Ui.GOLD, tab == t, () -> show(t)));
+        row(x + PAD, y + 24, w - 2 * PAD, tabs);
         switch (tab) {
             case RANKING -> initRanking();
+            case TOURNAMENT -> tournament.init();
             case GIVE -> initGive();
             case TEAMS -> initTeams();
             case HOLOGRAMS -> initHolograms();
@@ -154,13 +85,12 @@ public final class AcademyScreen extends Screen {
         refresh();
     }
 
-    private int bottom() { return y + h - 22; }                    // au-dessus de la ligne de message
     private int rightX() { return x + PAD + leftW() + 8; }
     private int leftW() { return Math.min(130, w / 3); }
     private int rightW() { return x + w - PAD - rightX(); }
 
     private void initRanking() {
-        int pw = 58, by = admin() ? top : y + 24;
+        int pw = 58, by = top;
         for (Period p : Period.values())
             button(x + PAD + p.ordinal() * (pw + 3), by, pw, Component.translatable(p.translationKey()), Ui.GOLD, period == p, true, () -> {
                 period = p;
@@ -178,7 +108,7 @@ public final class AcademyScreen extends Screen {
 
     private void initTargets(boolean dorms) {
         int listTop = top + BTN + 4;
-        box(x + PAD, top, leftW(), "ui.search_player", playerFilter, 32, s -> { playerFilter = s; scroll = 0; refresh(); });
+        box(x + PAD, top, leftW(), tr("ui.search_player"), playerFilter, 32, s -> { playerFilter = s; scroll = 0; refresh(); });
         int visible = (bottom() - listTop) / (BTN + 2);
         List<Object> targets = new ArrayList<>();
         if (dorms && playerFilter.isBlank()) targets.addAll(List.of(Dorm.values()));
@@ -201,15 +131,16 @@ public final class AcademyScreen extends Screen {
 
     private void initGive() {
         initTargets(true);
-        int rx = rightX(), rw = rightW(), kw = (rw - 6) / 3;
+        int rx = rightX(), rw = rightW();
+        List<Choice> kinds = new ArrayList<>();
         for (Kind k : Kind.values())
-            button(rx + k.ordinal() * (kw + 3), top, kw, tr("ui.kind." + k.name().toLowerCase(Locale.ROOT)), Ui.GOLD, kind == k, true, () -> {
+            kinds.add(new Choice(tr("ui.kind." + k.name().toLowerCase(Locale.ROOT)), Ui.GOLD, kind == k, () -> {
                 kind = k;
-                if (k == Kind.CARD) request("cards", cardFilter);
                 refresh();
-            });
-        box(rx, top + 34, 70, "ui.amount", amount, 12, s -> { amount = s; refresh(); });
-        boolean ok = (targetPlayer != null || targetDorm != null) && amount.matches(kind == Kind.CARD ? "[1-9]\\d?" : "[1-9]\\d{0,11}");
+            }));
+        row(rx, top, rw, kinds);
+        box(rx, top + 34, 70, tr("ui.amount"), amount, 12, s -> { amount = s; refresh(); });
+        boolean ok = (targetPlayer != null || targetDorm != null) && amount.matches(kind == Kind.CARD || kind == Kind.BOOSTER ? "[1-9]\\d?" : "[1-9]\\d{0,11}");
         int bx = rx + 74, by = top + 34, bw = (rw - 74 - 6) / 3;
         String target = targetPlayer != null ? "joueur " + targetPlayer + " " : targetDorm != null ? "dortoir " + targetDorm.command() + " " : "";
         switch (kind) {
@@ -222,24 +153,17 @@ public final class AcademyScreen extends Screen {
                 button(bx, by, bw, tr("ui.give"), 0xFF55DD77, false, ok, () -> command("argent donner " + target + amount));
                 button(bx + bw + 3, by, bw, tr("ui.take"), 0xFFFF6666, false, ok, () -> command("argent retirer " + target + amount));
             }
-            case CARD -> {
-                button(bx, by, bw, tr("ui.give"), 0xFF55DD77, false, ok && card != 0, () -> command("carte donner " + target + amount + " " + card));
-                box(rx, by + BTN + 4, rw, "ui.search_card", cardFilter, 60, s -> { cardFilter = s; card = 0; request("cards", s); });
-                int listTop = by + 2 * (BTN + 4), visible = Math.max(0, (bottom() - listTop) / (BTN + 2));
-                cardScroll = Math.clamp(cardScroll, 0, Math.max(0, cards.size() - visible));
-                for (int i = 0; i < Math.min(visible, cards.size()); i++) {
-                    JsonObject c = cards.get(cardScroll + i).getAsJsonObject();
-                    long id = c.get("id").getAsLong();
-                    button(rx, listTop + i * (BTN + 2), rw, Component.literal(cardName(c)), 0xFFB98A5A, id == card, true, () -> { card = id; refresh(); });
-                }
+            case CARD, BOOSTER -> {
+                boolean card = kind == Kind.CARD;
+                Map<String, String> chosen = card ? cards : boosters;
+                button(bx, by, rw - 74, tr("ui.give_n", chosen.size()), 0xFF55DD77, false, ok && !chosen.isEmpty(), () -> {
+                    for (String ref : chosen.keySet()) command((card ? "carte" : "booster") + " donner " + target + amount + " " + ref);
+                    chosen.clear();
+                    refresh();
+                });
+                picker(card, rx, by + BTN + 4, rw, bottom(), chosen);
             }
         }
-    }
-
-    private static String cardName(JsonObject c) {
-        List<String> names = new ArrayList<>();
-        for (JsonElement n : c.getAsJsonArray("names")) if (!names.contains(n.getAsString())) names.add(n.getAsString());
-        return String.join(" / ", names);
     }
 
     private void initTeams() {
@@ -271,28 +195,33 @@ public final class AcademyScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        int step = scrollY > 0 ? -1 : 1;
-        if (tab == Tab.GIVE && kind == Kind.CARD && mouseX >= rightX()) cardScroll = Math.max(0, cardScroll + step);
+    void wheel(int step, double mouseX) {
+        if (tab == Tab.TOURNAMENT) tournament.wheel(step, mouseX);
+        else if (tab == Tab.GIVE && mouseX >= rightX()) pickerScroll = Math.max(0, pickerScroll + step);
         else scroll = Math.max(0, scroll + step);
-        refresh();
-        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        return tab == Tab.TOURNAMENT && tournament.drag(dx, dy) || super.mouseDragged(e, dx, dy);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
+        return super.mouseClicked(e, twice) || tab == Tab.TOURNAMENT && tournament.click(e.x(), e.y());
     }
 
     // ------------------------------------------------------------------ dessin
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        Ui.panel(g, x, y, w, h);
-        g.centeredText(font, title, x + w / 2, y + 9, Ui.GOLD);
-        int tw = font.width(title) / 2 + 8;
-        g.fill(x + PAD, y + 13, x + w / 2 - tw, y + 14, Ui.GOLD_DARK);
-        g.fill(x + w / 2 + tw, y + 13, x + w - PAD, y + 14, Ui.GOLD_DARK);
+        drawFrame(g, title);
         switch (tab) {
             case RANKING -> drawRanking(g);
+            case TOURNAMENT -> tournament.draw(g, mouseX, mouseY);
             case GIVE -> {
                 g.text(font, Ui.cut(font, tr("ui.explain." + kind.name().toLowerCase(Locale.ROOT)).getString(), rightW()), rightX(), top + 21, Ui.DIM, false);
-                if (kind != Kind.CARD) drawTarget(g, top + 58, "ui.pick_target");
+                if (kind == Kind.POINTS || kind == Kind.MONEY) drawTarget(g, top + 58, "ui.pick_target");
             }
             case TEAMS -> {
                 label(g, "ui.move_to", rightX(), top + 3);
@@ -306,13 +235,11 @@ public final class AcademyScreen extends Screen {
             }
         }
         Dorm mine = myDorm();
-        Component footer = messageTicks > 0 ? message : mine != null ? tr("ui.your_dorm", dormName(mine))
-                : tr(view.get("started").getAsBoolean() ? "dorm.error.no_team" : "ui.no_teams");
-        g.centeredText(font, Ui.cut(font, footer.getString(), w - 2 * PAD), x + w / 2, y + h - 14, messageTicks > 0 ? Ui.TEXT : mine != null ? Ui.color(mine) : Ui.DIM);
+        if (tab == Tab.TOURNAMENT && tournament.picking()) drawFooter(g, tr("ui.pick_in_tree"), Ui.DIM);
+        else drawFooter(g, mine != null ? tr("ui.your_dorm", dormName(mine)) : tr(view.get("started").getAsBoolean() ? "dorm.error.no_team" : "ui.no_teams"),
+                mine != null ? Ui.color(mine) : Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
-
-    private void label(GuiGraphicsExtractor g, String key, int lx, int ly) { g.text(font, tr(key), lx, ly, Ui.GOLD, false); }
 
     private void drawTarget(GuiGraphicsExtractor g, int ty, String none) {
         boolean dorm = targetDorm != null && tab == Tab.GIVE;
@@ -335,7 +262,7 @@ public final class AcademyScreen extends Screen {
     }
 
     private void drawRanking(GuiGraphicsExtractor g) {
-        int gy = (admin() ? top : y + 24) + BTN + 5, colW = (w - 2 * PAD - 8) / 3, listTop = gy + 34, visible = (bottom() - listTop - 4) / ROW;
+        int gy = top + BTN + 5, colW = (w - 2 * PAD - 8) / 3, listTop = gy + 34, visible = (bottom() - listTop - 4) / ROW;
         JsonArray dorms = view.getAsJsonObject("rankings").getAsJsonArray(period.name());
         int longest = 0;
         for (JsonElement e : dorms) longest = Math.max(longest, lines(e.getAsJsonObject()).size());

@@ -14,6 +14,9 @@ Mets-le dans le dossier `mods`, à côté de `ygocraft.jar` et de Fabric API, su
 | `/academie` | Ouvre l'écran de l'académie |
 | `/academie classement [total\|semaine\|jour]` | Classement des dortoirs et de leurs joueurs |
 | `/academie dortoir` | Téléporte au dortoir de sa couleur |
+| `/academie tournoi` | Ouvre le tournoi : règles, récompenses, inscrits, arbre |
+| `/academie tournoi inscription` / `desinscription` | S'inscrire (le deck actif est vérifié) ou se retirer |
+| `/academie tournoi abandonner` | Abandonner : l'adversaire gagne |
 
 ## Pour les opérateurs
 
@@ -31,6 +34,7 @@ Presque tout se fait aussi avec la souris dans `/academie`. `<couleur>` = `rouge
 | `/academie argent donner\|retirer dortoir <couleur> <montant>` | La même somme pour chaque membre |
 | `/academie carte donner joueur <joueur> <nombre> <carte>` | Carte par son nom exact ou son numéro |
 | `/academie carte donner dortoir <couleur> <nombre> <carte>` | La même carte pour chaque membre |
+| `/academie booster donner joueur\|dortoir <cible> <nombre> <extension>` | Boosters, remis dès que YGOCraft le permettra |
 | `/academie points donner\|retirer joueur <joueur> <points>` | Points de dortoir, comptés pour son dortoir |
 | `/academie points donner\|retirer dortoir <couleur> <points>` | Points pour le dortoir lui-même, une seule fois |
 | `/academie points fixer joueur\|dortoir <cible> <points> [période]` | Fixe un score (total par défaut) |
@@ -38,9 +42,25 @@ Presque tout se fait aussi avec la souris dans `/academie`. `<couleur>` = `rouge
 | `/academie hologramme creer <total\|semaine\|jour>` | Classement flottant à ta position |
 | `/academie hologramme lister` | Liste les hologrammes |
 | `/academie hologramme deplacer\|supprimer <numéro>` | Déplace à ta position, ou supprime |
+| `/academie tournoi lancer` | Ferme les inscriptions et tire l'arbre au sort |
+| `/academie tournoi gagnant <joueur>` | Donne ou corrige la victoire de son dernier match |
+| `/academie tournoi forfait <joueur>` | Déclare un joueur forfait |
+| `/academie tournoi annuler confirmer` | Supprime le tournoi, sans récompense |
 | `/academie recharger` | Relit `config/ygoacademy.json` |
 
 Un joueur absent reçoit son argent et ses cartes à sa prochaine connexion. Un retrait d'argent s'arrête à 0.
+
+## Tournois
+
+1. Un opérateur ouvre `/academie` → Tournoi → **Créer un tournoi** : nom, manches, cartes interdites, bornes, récompenses.
+   Un jeu de règles s'enregistre et se recharge en un clic.
+2. Les joueurs s'inscrivent, puis l'opérateur clique sur **Lancer**.
+3. Chaque joueur voit son adversaire et le défie en duel normalement (Table ou Duel Disk). Les decks sont revérifiés au début du
+   duel et le résultat entre tout seul dans l'arbre. Deck non conforme : le duel ne compte pas.
+4. Match nul : à rejouer, puis tirage au sort après deux nuls de suite. Joueur attendu mais absent : forfait après 5 minutes.
+5. À la fin, les récompenses partent toutes seules.
+
+Dans les champs de cartes, on peut taper un nom ou coller plusieurs numéros.
 
 ## Réglages : `config/ygoacademy.json`
 
@@ -49,9 +69,10 @@ Un joueur absent reçoit son argent et ses cartes à sa prochaine connexion. Un 
 | `fuseau_horaire` (jour à minuit, semaine le lundi à minuit) | `Europe/Paris` |
 | `teleportation_delai_secondes` | `30` |
 | `hologramme_joueurs_par_dortoir` | `5` |
+| `tournoi_absence_minutes` (avant forfait) | `5` |
 
 Sauvegarde : `<monde>/ygoacademy/academy.json`.
 
 ## À venir
 
-Boosters et tournois : voir `docs/REPRISE.md`.
+Remise des boosters, duels de tournoi lancés tout seuls et LP de départ : voir `docs/BESOINS_YGOCRAFT.md`.

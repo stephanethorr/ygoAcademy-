@@ -53,13 +53,14 @@ public final class Gifts {
                         Math.abs(delta)));
             }
             case CARD -> {
-                CardData card = api.cards().find(g.cardId()).orElse(null);
+                CardData card = api.cards().find(Long.parseLong(g.ref())).orElse(null);
                 if (card == null) return false;
-                api.grantCards(id, g.cardId(), (int) g.amount(), "ygoacademy");
+                api.grantCards(id, Long.parseLong(g.ref()), (int) g.amount(), "ygoacademy");
                 player.sendSystemMessage(Component.translatable("ygoacademy.gift.card", g.amount(), card.name()));
             }
+            case BOOSTER -> { return false; }          // shortcut: YGOCraft ne sait pas encore donner un booster, le don attend (besoin B3)
         }
-        AcademyMod.LOG.info("Gift {} to {}: {} {} {}", g.id(), player.getScoreboardName(), g.kind(), g.amount(), g.cardId());
+        AcademyMod.LOG.info("Gift {} to {}: {} {} {}", g.id(), player.getScoreboardName(), g.kind(), g.amount(), g.ref());
         return true;
     }
 }
