@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import net.minecraft.server.MinecraftServer;
@@ -63,8 +64,6 @@ public final class Tournaments {
 
     // ------------------------------------------------------------------ spectateurs
 
-    private static final int NEAR = 16;                             // bien en deçà de la portée des spectateurs de YGOCraft (32)
-
     /** Les joueurs connectés qui disputent en ce moment un duel du tournoi. */
     static List<String> watchable() {
         Tournament t = current();
@@ -73,19 +72,27 @@ public final class Tournaments {
                 .filter(Tournaments::online).map(AcademyStore.state().roster::name).toList();
     }
 
-    /** Amène le spectateur près du duel puis lance la commande {@code /ygo spectate} de YGOCraft. @return l'erreur, ou {@code null} */
+    /**
+     * Lance la commande {@code /ygo spectate} de YGOCraft, sans déplacer le spectateur (portée : {@code duel.spectator_range}
+     * de son server.json, voir docs/BESOINS_YGOCRAFT.md). @return l'erreur, ou {@code null}
+     */
     static Component watch(ServerPlayer viewer, UUID player) {
         Tournament t = current();
-        if (Dorms.dueling(viewer.getUUID())) return Component.translatable("ygoacademy.dorm.error.dueling");
         ServerPlayer duelist = server.getPlayerList().getPlayer(player);
         if (t == null || duelist == null || duels.values().stream().noneMatch(pair -> pair.contains(t.entrant(player))))
             return Component.translatable("ygoacademy.watch.error.no_duel");
-        if (viewer.level() != duelist.level() || viewer.distanceTo(duelist) > NEAR) {
-            Arena.move(viewer, duelist.level(), Dorms.placeOf(duelist));
-            Arena.offerReturn(viewer);
-        }
         server.getCommands().performPrefixedCommand(viewer.createCommandSourceStack(), "ygo spectate " + duelist.getScoreboardName());
         return null;
+    }
+
+    /** « A — B [Regarder] » à tous ceux qui ne jouent pas ce duel. */
+    private static void offerWatch(Tournament t, Tournament.Match m) {
+        List<UUID> playing = both(t, m);
+        String target = AcademyStore.state().roster.name(playing.getFirst());
+        Component message = Component.translatable("ygoacademy.watch.offer", label(t, m.a()), label(t, m.b()))
+                .append(Component.translatable("ygoacademy.watch.button").withStyle(s -> s.withColor(ChatFormatting.AQUA).withUnderlined(true)
+                        .withClickEvent(new ClickEvent.RunCommand("/academie tournoi regarder " + target))));
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) if (!playing.contains(p.getUUID())) p.sendSystemMessage(message);
     }
 
     // ------------------------------------------------------------------ liste des joueurs (touche Tab)
@@ -228,6 +235,7 @@ public final class Tournaments {
         if (duel == null) return Component.translatable(error);
         duels.put(duel, List.of(m.a(), m.b()));
         for (UUID p : both(t, m)) tell(p, Component.translatable("ygoacademy.tournament.counted", t.name()));
+        offerWatch(t, m);
         return null;
     }
 

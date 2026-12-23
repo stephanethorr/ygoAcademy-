@@ -70,7 +70,11 @@ final class TournamentCommands {
                 })))
                 .then(literal("regarder").then(player()
                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(Tournaments.watchable(), b))
-                        .executes(ctx -> run(ctx, c -> result(Tournaments.watch(c.getSource().getPlayerOrException(), readPlayer(c).player()), "watch.started")))))
+                        .executes(ctx -> {                              // en cas de réussite, YGOCraft ouvre l'écran : rien à dire
+                            Component problem = Tournaments.watch(ctx.getSource().getPlayerOrException(), readPlayer(ctx).player());
+                            if (problem != null) throw new SimpleCommandExceptionType(problem).create();
+                            return 1;
+                        })))
                 .then(literal("retour").executes(ctx -> run(ctx, c -> result(Arena.back(c.getSource().getPlayerOrException()), "arena.returned"))))
                 .then(admin("set").executes(ctx -> run(ctx, c -> {
                     AcademyStore.state().arena = Dorms.placeOf(c.getSource().getPlayerOrException());

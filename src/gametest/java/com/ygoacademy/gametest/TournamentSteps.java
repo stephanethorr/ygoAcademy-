@@ -201,7 +201,7 @@ final class TournamentSteps {
         });
     }
 
-    /** Le vrai client, hors tournoi, regarde de loin un duel entre deux autres joueurs. */
+    /** Le vrai client, hors tournoi, regarde sans bouger un duel entre deux autres joueurs. */
     private static void watching(ClientGameTestContext ctx, TestSingleplayerContext world, UUID rival) {
         var server = world.getServer();
         UUID other = new UUID(9, 12);
@@ -221,11 +221,7 @@ final class TournamentSteps {
         });
         server.waitFor(s -> YgoApi.get().isDueling(rival), 300);
         ctx.waitTicks(30);
-        double x = server.computeOnServer(s -> {
-            var viewer = player(s);
-            viewer.teleportTo(viewer.getX() + 200, viewer.getY(), viewer.getZ());
-            return viewer.getX();
-        });
+        double x = server.computeOnServer(s -> player(s).getX());
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.runOnClient(mc -> mc.options.keyPlayerList.setDown(true));
         ctx.waitTicks(10);
@@ -236,7 +232,7 @@ final class TournamentSteps {
         ctx.takeScreenshot("tournoi_spectateur");
         server.runOnServer(s -> {
             var viewer = player(s);
-            check(Math.abs(viewer.getX() - x) > 100, "amené près du duel");
+            check(viewer.getX() == x, "pas déplacé");
             check(DuelManager.get().duelIdOf(viewer.getUUID()) != null && !YgoApi.get().isDueling(viewer.getUUID()), "spectateur");
             check(AcademyClientTest.run(s, true, "tournoi annuler confirmer"), "annuler");
             AcademyStore.state().tournament = before[0];
