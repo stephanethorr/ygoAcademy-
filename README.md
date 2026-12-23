@@ -77,7 +77,7 @@ modifier ou supprimer. Heure du fuseau `fuseau_horaire` (`config/ygoacademy.json
 
 **Liste des joueurs (touche Tab)** : inscriptions ouvertes, tournoi en cours avec ses duels, prochains tournois programmés.
 **Regarder** : `/academie tournoi regarder <joueur>` (ou le bouton **[Regarder]** du chat) affiche son duel de tournoi,
-sans téléportation. Pour regarder de loin, augmenter `spectator_range` dans `config/ygocraft/server.json`.
+de n'importe quelle distance, sans téléportation.
 
 Banlist, au choix : celle du **serveur**, une **personnalisée** (cartes interdites, limitées à 1 ou à 2), ou **les deux**.
 

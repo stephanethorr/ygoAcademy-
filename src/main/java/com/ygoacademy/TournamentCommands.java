@@ -70,7 +70,7 @@ final class TournamentCommands {
                 })))
                 .then(literal("regarder").then(player()
                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(Tournaments.watchable(), b))
-                        .executes(ctx -> {                              // en cas de réussite, YGOCraft ouvre l'écran : rien à dire
+                        .executes(ctx -> {                              // réussite : YGOCraft ouvre l'écran : rien à dire
                             Component problem = Tournaments.watch(ctx.getSource().getPlayerOrException(), readPlayer(ctx).player());
                             if (problem != null) throw new SimpleCommandExceptionType(problem).create();
                             return 1;

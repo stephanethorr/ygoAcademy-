@@ -72,17 +72,13 @@ public final class Tournaments {
                 .filter(Tournaments::online).map(AcademyStore.state().roster::name).toList();
     }
 
-    /**
-     * Lance la commande {@code /ygo spectate} de YGOCraft, sans déplacer le spectateur (portée : {@code duel.spectator_range}
-     * de son server.json, voir docs/BESOINS_YGOCRAFT.md). @return l'erreur, ou {@code null}
-     */
+    /** Affiche le duel de tournoi de ce joueur, d'aussi loin qu'on soit. @return l'erreur, ou {@code null} */
     static Component watch(ServerPlayer viewer, UUID player) {
         Tournament t = current();
-        ServerPlayer duelist = server.getPlayerList().getPlayer(player);
-        if (t == null || duelist == null || duels.values().stream().noneMatch(pair -> pair.contains(t.entrant(player))))
+        if (t == null || duels.values().stream().noneMatch(pair -> pair.contains(t.entrant(player))))
             return Component.translatable("ygoacademy.watch.error.no_duel");
-        server.getCommands().performPrefixedCommand(viewer.createCommandSourceStack(), "ygo spectate " + duelist.getScoreboardName());
-        return null;
+        String error = YgoApi.get().spectate(viewer, player);
+        return error == null ? null : Component.translatable(error);
     }
 
     /** « A — B [Regarder] » à tous ceux qui ne jouent pas ce duel. */

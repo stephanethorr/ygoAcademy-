@@ -221,7 +221,11 @@ final class TournamentSteps {
         });
         server.waitFor(s -> YgoApi.get().isDueling(rival), 300);
         ctx.waitTicks(30);
-        double x = server.computeOnServer(s -> player(s).getX());
+        double x = server.computeOnServer(s -> {                 // bien au-delà de la portée des spectateurs
+            var viewer = player(s);
+            viewer.teleportTo(viewer.getX() + 2000, viewer.getY(), viewer.getZ());
+            return viewer.getX();
+        });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
         ctx.runOnClient(mc -> mc.options.keyPlayerList.setDown(true));
         ctx.waitTicks(10);
