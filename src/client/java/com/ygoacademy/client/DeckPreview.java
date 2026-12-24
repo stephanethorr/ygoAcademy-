@@ -21,11 +21,15 @@ import static com.ygoacademy.client.BaseScreen.tr;
 
 /** « Mes decks » : à gauche les decks du joueur, à droite le verdict, les raisons du refus et les cartes. */
 final class DeckPreview {
-    private static final int LIST = 110, CARD_W = 24, CARD_H = 35, LINE = 11;
+    private static final int LIST = 110, CARD_W = 24, CARD_H = 35, LINE = 11;          // cartes en 59:86
+    private static final int DETAIL_W = 170, DETAIL_H = 270, DETAIL_STEP = 12;
 
     private final AcademyScreen s;
     private JsonArray decks;
     private int chosen = -1, listScroll, scroll, max, x, y, w;
+
+    private long hovered, detailed;
+    private int textScroll, textMax;
 
     DeckPreview(AcademyScreen screen) { s = screen; }
 
@@ -46,7 +50,12 @@ final class DeckPreview {
             chosen = 0;
             for (int i = 0; i < decks.size(); i++) if (deck(i).get("active").getAsBoolean()) chosen = i;
         }
-        int visible = (s.bottom() - y) / (BTN + 2);
+        if (decks.isEmpty()) return;
+        JsonObject picked = deck(chosen);
+        boolean usable = !picked.get("active").getAsBoolean() && picked.getAsJsonArray("problems").isEmpty();
+        String id = picked.get("id").getAsString();
+        s.button(x, s.bottom() - BTN, LIST, tr("ui.deck_use"), Ui.GOLD, false, usable, () -> { s.command("tournoi deck " + id); s.request("decks", ""); });
+        int visible = (s.bottom() - BTN - 3 - y) / (BTN + 2);
         listScroll = Math.clamp(listScroll, 0, Math.max(0, decks.size() - visible));
         for (int i = 0; i < Math.min(visible, decks.size()); i++) {
             int at = listScroll + i;
@@ -60,12 +69,15 @@ final class DeckPreview {
 
     private JsonObject deck(int i) { return decks.get(i).getAsJsonObject(); }
 
-    void wheel(int step, double mouseX) {
-        if (mouseX < x + LIST) listScroll = Math.max(0, listScroll + step);
+    /** Sur une carte, Maj + molette fait défiler son texte. */
+    void wheel(int step, double mouseX, boolean shift) {
+        if (shift && hovered != 0) textScroll = Math.clamp(textScroll + step * DETAIL_STEP, 0, textMax);
+        else if (mouseX < x + LIST) listScroll = Math.max(0, listScroll + step);
         else scroll = Math.clamp(scroll + step * 18, 0, max);
     }
 
     void draw(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY) {
+        hovered = 0;
         int px = x + LIST + 4, pw = w - LIST - 4, ph = s.bottom() - y;
         Ui.slot(g, px, y, pw, ph);
         if (decks == null || decks.isEmpty()) {
@@ -92,7 +104,6 @@ final class DeckPreview {
                 cy += LINE;
             }
         }
-        long hovered = 0;
         int perRow = (pw - 8) / (CARD_W + 2);
         for (String part : List.of("main", "extra", "side")) {
             List<Long> cards = new ArrayList<>();
@@ -104,7 +115,7 @@ final class DeckPreview {
                 long id = cards.get(i);
                 int cx = px + 5 + i % perRow * (CARD_W + 2), ry = cy + i / perRow * (CARD_H + 2);
                 if (ry + CARD_H < y || ry > y + ph) continue;      // hors du cadre : ni dessinée ni chargée
-                YgoClientApi.drawCard(g, id, cx, ry, CARD_W, CARD_H);
+                YgoClientApi.drawFullCard(g, id, cx, ry, CARD_W, CARD_H);
                 if (bad.contains(id)) {
                     g.fill(cx, ry, cx + CARD_W, ry + CARD_H, 0x60FF2020);
                     g.outline(cx - 1, ry - 1, CARD_W + 2, CARD_H + 2, 0xFFFF4040);
@@ -116,6 +127,16 @@ final class DeckPreview {
         g.disableScissor();
         max = Math.max(0, cy + scroll + 3 - (y + ph));
         scroll = Math.min(scroll, max);
-        if (hovered != 0) g.setTooltipForNextFrame(font, Component.literal(YgoClientApi.cardName(hovered)), mouseX, mouseY);
+    }
+
+    /** La fiche de la carte survolée, comme dans la création de deck, du côté opposé à la souris. À dessiner en dernier. */
+    void drawDetail(GuiGraphicsExtractor g, int mouseX, int screenWidth, int screenHeight) {
+        if (hovered == 0) return;
+        if (hovered != detailed) { detailed = hovered; textScroll = 0; }
+        int dw = DETAIL_W, dh = Math.min(DETAIL_H, screenHeight - 8);
+        int dx = mouseX > screenWidth / 2 ? 4 : screenWidth - dw - 4;
+        textMax = YgoClientApi.drawCardDetail(g, hovered, dx, (screenHeight - dh) / 2, dw, dh, textScroll);
+        textScroll = Math.clamp(textScroll, 0, textMax);
+        if (textMax > 0) g.text(s.getFont(), tr("ui.deck_scroll_hint"), dx + 2, (screenHeight + dh) / 2 - 9, Ui.GOLD, true);
     }
 }

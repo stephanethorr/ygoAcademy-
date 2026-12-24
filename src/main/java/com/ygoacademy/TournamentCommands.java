@@ -9,6 +9,7 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.ygocraft.core.deck.Deck;
 import com.ygoacademy.logic.Reward;
 import com.ygoacademy.logic.Rules;
 import com.ygoacademy.logic.Schedule;
@@ -22,6 +23,7 @@ import net.minecraft.server.level.ServerPlayer;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -39,6 +41,29 @@ final class TournamentCommands {
     private TournamentCommands() {}
 
     private static final int MAX_PRESETS = 50;
+
+    /** Les decks enregistrés du joueur, et de lui seul. */
+    static List<Deck> ownDecks(ServerPlayer player) {
+        var profile = YgoApi.get().onlineProfile(player.getUUID()).orElse(null);
+        if (profile == null) return List.of();
+        profile.lock().lock();
+        try {
+            return List.copyOf(profile.decks().values());
+        } finally { profile.lock().unlock(); }
+    }
+
+    /** Choisit le deck actif, par son identifiant (l'écran) ou son nom (le chat). */
+    private static Component useDeck(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        String wanted = StringArgumentType.getString(ctx, "deck");
+        List<Deck> decks = ownDecks(player);
+        Deck deck = decks.stream().filter(d -> d.id().equals(wanted)).findFirst()
+                .or(() -> decks.stream().filter(d -> d.name().equalsIgnoreCase(wanted)).findFirst())
+                .orElseThrow(() -> new SimpleCommandExceptionType(Component.translatable("ygocraft.deck.error.unknown")).create());
+        String problem = YgoApi.get().setActiveDeck(player.getUUID(), deck.id());
+        if (problem != null) throw new SimpleCommandExceptionType(Component.translatable(problem)).create();
+        return tr("tournament.deck_chosen", deck.name());
+    }
 
     static LiteralArgumentBuilder<CommandSourceStack> root() {
         return literal("tournoi").executes(ctx -> {
@@ -62,6 +87,9 @@ final class TournamentCommands {
                     return tr("tournament.unregistered");
                 })))
                 .then(literal("equipe").then(entrant().executes(ctx -> run(ctx, c -> team(c)))))
+                .then(literal("deck").then(argument("deck", StringArgumentType.greedyString())
+                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ownDecks(ctx.getSource().getPlayerOrException()).stream().map(Deck::name), b))
+                        .executes(ctx -> run(ctx, TournamentCommands::useDeck))))
                 .then(literal("abandonner").executes(ctx -> run(ctx, c -> forfeit(c.getSource().getPlayerOrException().getUUID()))))
                 .then(literal("aller").executes(ctx -> run(ctx, c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();

@@ -38,6 +38,8 @@ final class TournamentView {
 
     boolean showingDecks() { return preview && data() != null; }
 
+    void drawOver(GuiGraphicsExtractor g, int mouseX) { if (showingDecks() && !planning) decks.drawDetail(g, mouseX, s.width, s.height); }
+
     boolean receiveDecks(JsonObject json) { return decks.receive(json); }
 
     private JsonObject data() { return s.view().getAsJsonObject("tournament"); }
@@ -135,7 +137,7 @@ final class TournamentView {
     void wheel(int step, double mouseX) {
         if (planning) { textScroll += step; s.refresh(); return; }
         if (data() == null) return;
-        if (preview) { decks.wheel(step, mouseX); return; }
+        if (preview) { decks.wheel(step, mouseX, s.shiftHeld()); return; }
         if (showTree()) panY += step * 20;
         else if (mouseX > playersX()) playerScroll += step;
         else textScroll += step * 2;

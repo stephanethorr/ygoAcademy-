@@ -14,7 +14,8 @@ Tout marche : équipes, dortoirs, dons, points, classements, hologrammes, tourno
 Les duels de tournoi, boosters et dons passent par l'API v2 de YGOCraft (`YgoApi`, dont `startTagDuel`), publiée. Rien d'autre n'est prévu.
 
 « Mes decks » (onglet Tournoi, page Règles) : chaque joueur voit ses decks acceptés ou refusés pour le tournoi en cours, avec les
-raisons et les cartes. Images par `YgoClientApi` (API client de YGOCraft pour les add-ons).
+raisons et les cartes (complètes, fiche au survol comme la création de deck, Maj + molette pour le texte), et un bouton « Jouer
+avec » (`/academie tournoi deck`). Tout vient de `YgoClientApi` et `YgoApi`.
 
 ## Tournois : décisions retenues
 

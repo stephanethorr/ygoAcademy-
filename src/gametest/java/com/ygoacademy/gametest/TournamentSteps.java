@@ -398,6 +398,7 @@ final class TournamentSteps {
                 profile.addCards(89631139L, 3);
                 profile.addCards(other, 3);
                 profile.putDeck(new Deck("refuse", "Dragons", cards, List.of(fusion), List.of()));
+                profile.putDeck(new Deck("second", "Second deck", main(40), List.of(), List.of()));
             } finally {
                 profile.lock().unlock();
             }
@@ -405,6 +406,15 @@ final class TournamentSteps {
         press(ctx, "Mes decks");
         ctx.waitTicks(30);
         shots(ctx, "deck_accepte");
+        press(ctx, "✔ Second deck");
+        press(ctx, "Jouer avec");
+        ctx.waitTicks(30);
+        world.getServer().runOnServer(s -> {
+            check(YgoApi.get().activeDeck(player(s).getUUID()).orElseThrow().id().equals("second"), "deck actif choisi à l'écran");
+            check(AcademyClientTest.run(s, false, "tournoi deck Test"), "choisir par son nom");
+            check(!AcademyClientTest.run(s, false, "tournoi deck inconnu"), "deck inconnu refusé");
+        });
+        ctx.waitTicks(30);
         press(ctx, "✕ Dragons");
         ctx.waitTicks(30);
         shots(ctx, "deck_refuse");
@@ -412,6 +422,13 @@ final class TournamentSteps {
         for (int i = 0; i < 12; i++) ctx.runOnClient(mc -> mc.gui.screen().mouseScrolled(mc.gui.screen().width / 2 + 40, mc.gui.screen().height / 2, 0, -1));
         ctx.waitTicks(10);
         shots(ctx, "deck_bas");
+        ctx.getInput().resizeWindow(1280, 720);
+        ctx.waitTicks(5);
+        // première carte de la première rangée visible
+        ctx.getInput().setCursorPos(420, 290);
+        ctx.waitTicks(40);
+        ctx.takeScreenshot("tournoi_deck_fiche");
+        ctx.getInput().setCursorPos(0, 0);
         press(ctx, "Retour");
     }
 

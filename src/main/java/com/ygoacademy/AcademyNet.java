@@ -265,13 +265,8 @@ public final class AcademyNet {
         Tournament t = Tournaments.current();
         var profile = YgoApi.get().onlineProfile(player.getUUID()).orElse(null);
         if (t == null || profile == null) return o;
-        List<Deck> decks;
-        String active;
-        profile.lock().lock();
-        try {
-            decks = List.copyOf(profile.decks().values());
-            active = profile.activeDeckId();
-        } finally { profile.lock().unlock(); }
+        List<Deck> decks = TournamentCommands.ownDecks(player);
+        String active = YgoApi.get().activeDeck(player.getUUID()).map(Deck::id).orElse(null);
         var catalog = YgoApi.get().cards();
         for (Deck deck : decks) {
             Set<Long> bad = new HashSet<>();
@@ -279,6 +274,7 @@ public final class AcademyNet {
             for (Component p : Tournaments.deckProblems(t.rules(), player.getUUID(), deck, bad))
                 problems.add(ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, p).getOrThrow());
             JsonObject e = new JsonObject();
+            e.addProperty("id", deck.id());
             e.addProperty("name", deck.name());
             e.addProperty("active", deck.id().equals(active));
             e.add("problems", problems);

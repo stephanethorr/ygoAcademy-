@@ -87,7 +87,7 @@ abstract class BaseScreen extends Screen {
 
     @Override
     public final boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        wheel(scrollY > 0 ? -1 : 1, mouseX);
+        wheel((scrollY != 0 ? scrollY : scrollX) > 0 ? -1 : 1, mouseX);      // Maj + molette arrive parfois en horizontal
         refresh();
         return true;
     }

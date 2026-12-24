@@ -53,6 +53,8 @@ public final class AcademyScreen extends BaseScreen {
 
     JsonObject view() { return view; }
 
+    boolean shiftHeld() { return minecraft.hasShiftDown(); }
+
     @Override
     void receiveDecks(JsonObject json) { if (tournament.receiveDecks(json)) refresh(); }
 
@@ -291,6 +293,7 @@ public final class AcademyScreen extends BaseScreen {
         else drawFooter(g, mine != null ? tr("ui.your_dorm", dormName(mine)) : tr(view.get("started").getAsBoolean() ? "dorm.error.no_team" : "ui.no_teams"),
                 mine != null ? Ui.color(mine) : Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
+        if (tab == Tab.TOURNAMENT) tournament.drawOver(g, mouseX);
     }
 
     private void drawTarget(GuiGraphicsExtractor g, int ty, String none) {
