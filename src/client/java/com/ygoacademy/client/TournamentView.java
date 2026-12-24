@@ -27,12 +27,18 @@ final class TournamentView {
     private final AcademyScreen s;
     private Boolean tree;                                          // null = l'arbre dès que le tournoi est lancé
     private String selected;
+    private final DeckPreview decks;
+    private boolean preview;                                       // « Mes decks » affiché
     private boolean planning;                                      // liste des tournois programmés
     private int col() { return data().get("duo").getAsBoolean() ? 150 : 104; }
     private int textScroll, playerScroll;
     private double panX, panY;
 
-    TournamentView(AcademyScreen screen) { s = screen; }
+    TournamentView(AcademyScreen screen) { s = screen; decks = new DeckPreview(screen); }
+
+    boolean showingDecks() { return preview && data() != null; }
+
+    boolean receiveDecks(JsonObject json) { return decks.receive(json); }
 
     private JsonObject data() { return s.view().getAsJsonObject("tournament"); }
     private boolean admin() { return s.view().get("admin").getAsBoolean(); }
@@ -49,6 +55,11 @@ final class TournamentView {
         boolean over = t == null || t.has("winner");
         if (planning) {
             initSchedules();
+            return;
+        }
+        if (showingDecks()) {
+            s.row(left(), s.top, width(), List.of(new BaseScreen.Choice(tr("ui.back"), Ui.GOLD, false, () -> { preview = false; s.refresh(); })));
+            decks.init(left(), contentTop(), width());
             return;
         }
         if (t != null) {
@@ -76,6 +87,8 @@ final class TournamentView {
         else if (arena && !over && t.get("registered").getAsBoolean()) s.button(left(), s.y + 4, 62, tr("ui.go_arena"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi aller"); s.onClose(); });
         if (admin() && arena && !over) s.button(left() + width() - 62, s.y + 4, 62, tr("ui.gather"), 0xFF7FB8FF, false, true, () -> s.command("tournoi rassembler"));
         if (!row.isEmpty()) s.row(left(), s.top, width(), row);
+        if (!over && !showTree()) s.button(playersX(), s.bottom() - BTN, left() + width() - playersX(), tr("ui.my_decks"), 0xFF7FB8FF, false, true,
+                () -> { preview = true; s.request("decks", ""); s.refresh(); });
     }
 
     private static final int ROW = 38;
@@ -117,18 +130,19 @@ final class TournamentView {
     }
 
     /** L'admin peut choisir un joueur dans l'arbre. */
-    boolean picking() { return data() != null && admin() && showTree() && !data().has("winner"); }
+    boolean picking() { return data() != null && !preview && admin() && showTree() && !data().has("winner"); }
 
     void wheel(int step, double mouseX) {
         if (planning) { textScroll += step; s.refresh(); return; }
         if (data() == null) return;
+        if (preview) { decks.wheel(step, mouseX); return; }
         if (showTree()) panY += step * 20;
         else if (mouseX > playersX()) playerScroll += step;
         else textScroll += step * 2;
     }
 
     boolean drag(double dx, double dy) {
-        if (data() == null || !showTree()) return false;
+        if (data() == null || preview || !showTree()) return false;
         panX -= dx;
         panY -= dy;
         return true;
@@ -136,7 +150,7 @@ final class TournamentView {
 
     /** L'admin choisit un joueur dans l'arbre ; un inscrit sans équipe en invite un autre dans la liste. */
     boolean click(double mx, double my) {
-        if (planning || data() == null || my < contentTop() || my >= s.bottom()) return false;
+        if (planning || preview || data() == null || my < contentTop() || my >= s.bottom()) return false;
         if (!showTree()) return invite(mx, my);
         if (!admin()) return false;
         JsonArray rounds = data().getAsJsonArray("rounds");
@@ -182,14 +196,16 @@ final class TournamentView {
         int sw = font.width(status);
         g.text(font, status, left() + width() - sw, s.top + BTN + 6, t.has("winner") ? Ui.GOLD : Ui.DIM, false);
         g.text(font, Ui.cut(font, t.get("name").getAsString(), width() - sw - 8), left(), s.top + BTN + 6, Ui.GOLD, false);
-        if (showTree()) drawTree(g, font, t.getAsJsonArray("rounds"));
+        if (preview) decks.draw(g, font, mouseX, mouseY);
+        else if (showTree()) drawTree(g, font, t.getAsJsonArray("rounds"));
         else drawInfos(g, font, t);
     }
 
     private void drawInfos(GuiGraphicsExtractor g, Font font, JsonObject t) {
         int lw = (int) (width() * 0.62) - 4, rx = left() + lw + 4, rw = width() - lw - 4, ct = contentTop(), hgt = s.bottom() - ct;
         Ui.slot(g, left(), ct, lw, hgt);
-        Ui.slot(g, rx, ct, rw, hgt);
+        int ph = t.has("winner") ? hgt : hgt - BTN - 3;
+        Ui.slot(g, rx, ct, rw, ph);
         List<FormattedCharSequence> lines = new ArrayList<>();
         for (Component c : describe(t)) lines.addAll(font.split(c, lw - 10));
         int visible = (hgt - 6) / LINE;
@@ -197,15 +213,16 @@ final class TournamentView {
         for (int i = 0; i < Math.min(visible, lines.size()); i++) g.text(font, lines.get(textScroll + i), left() + 5, ct + 5 + i * LINE, Ui.TEXT, false);
         scrollBar(g, left() + lw - 3, ct, hgt, textScroll, visible, lines.size());
         JsonArray players = t.getAsJsonArray("players");
-        playerScroll = Math.clamp(playerScroll, 0, Math.max(0, players.size() - visible));
+        int rows = (ph - 6) / LINE;
+        playerScroll = Math.clamp(playerScroll, 0, Math.max(0, players.size() - rows));
         if (players.isEmpty()) g.centeredText(font, Ui.cut(font, tr("ui.empty").getString(), rw - 6), rx + rw / 2, ct + 8, Ui.DIM);
-        for (int i = 0; i < Math.min(visible, players.size()); i++) {
+        for (int i = 0; i < Math.min(rows, players.size()); i++) {
             JsonObject p = players.get(playerScroll + i).getAsJsonObject();
             String label = p.get("label").getAsString();
             if (p.has("free")) label = (p.get("invites_me").getAsBoolean() ? "✔ " : p.get("invited").getAsBoolean() ? "… " : "+ ") + label;
             g.text(font, Ui.cut(font, label, rw - 12), rx + 5, ct + 5 + i * LINE, color(p), false);
         }
-        scrollBar(g, rx + rw - 3, ct, hgt, playerScroll, visible, players.size());
+        scrollBar(g, rx + rw - 3, ct, ph, playerScroll, rows, players.size());
     }
 
     private static void scrollBar(GuiGraphicsExtractor g, int bx, int by, int hgt, int at, int visible, int total) {

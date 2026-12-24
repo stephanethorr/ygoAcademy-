@@ -42,6 +42,7 @@ abstract class BaseScreen extends Screen {
 
     abstract void receiveView(JsonObject json);
     abstract void wheel(int step, double mouseX);
+    void receiveDecks(JsonObject json) {}
 
     final void receive(JsonObject json) {
         switch (json.get("type").getAsString()) {
@@ -56,6 +57,7 @@ abstract class BaseScreen extends Screen {
                 for (JsonElement e : json.getAsJsonArray("sets")) sets.put(e.getAsJsonObject().get("code").getAsString(), e.getAsJsonObject().get("name").getAsString());
                 refresh();
             }
+            case "decks" -> receiveDecks(json);
             default -> receiveView(json);
         }
     }

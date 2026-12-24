@@ -267,19 +267,30 @@ public final class Tournaments {
         });
     }
 
+    /** Tout ce qui empêche ce deck de participer ; {@code bad} reçoit les cartes en cause. */
+    static List<Component> deckProblems(Rules rules, UUID player, Deck deck, Set<Long> bad) {
+        YgoApi api = YgoApi.get();
+        List<Component> problems = new ArrayList<>();
+        for (var p : api.validateDeck(player, deck, rules.banlist() == Rules.Banlist.CUSTOM)) {
+            bad.add(p.cardId());
+            problems.add(p.cardId() == 0 ? Component.translatable(p.code().translationKey(), p.expected(), p.actual())
+                    : Component.translatable(p.code().translationKey(), AcademyNet.cardName(p.cardId()), p.expected(), p.actual()));
+        }
+        for (var p : rules.check(deck, id -> api.cards().find(id).orElse(null))) {
+            bad.add(p.cardId());
+            problems.add(p.cardId() == 0 ? Component.translatable("ygoacademy.tournament.error.size", deck.main().size())
+                    : Component.translatable("ygoacademy.tournament.error.card", AcademyNet.cardName(p.cardId()), RuleText.name(p.reason())));
+        }
+        return problems;
+    }
+
     /** @return ce qui empêche le deck actif de ce joueur de participer, ou {@code null} */
     static Component deckProblem(Rules rules, UUID player) {
         String name = AcademyStore.state().roster.name(player);
         YgoApi api = YgoApi.get();
         Deck deck = api.activeDeck(player).orElse(null);
         if (deck == null) return Component.translatable("ygoacademy.tournament.error.no_deck", name);
-        List<Component> problems = new ArrayList<>();
-        for (var p : api.validateDeck(player, deck, rules.banlist() == Rules.Banlist.CUSTOM))
-            problems.add(p.cardId() == 0 ? Component.translatable(p.code().translationKey(), p.expected(), p.actual())
-                    : Component.translatable(p.code().translationKey(), AcademyNet.cardName(p.cardId()), p.expected(), p.actual()));
-        for (var p : rules.check(deck, id -> api.cards().find(id).orElse(null)))
-            problems.add(p.cardId() == 0 ? Component.translatable("ygoacademy.tournament.error.size", deck.main().size())
-                    : Component.translatable("ygoacademy.tournament.error.card", AcademyNet.cardName(p.cardId()), RuleText.name(p.reason())));
+        List<Component> problems = deckProblems(rules, player, deck, new HashSet<>());
         if (problems.isEmpty()) return null;
         var out = Component.translatable("ygoacademy.tournament.error.deck", name);
         for (Component p : problems.subList(0, Math.min(MAX_PROBLEMS, problems.size()))) out.append("\n• ").append(p);

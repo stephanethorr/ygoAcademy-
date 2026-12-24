@@ -53,6 +53,15 @@ public final class AcademyScreen extends BaseScreen {
 
     JsonObject view() { return view; }
 
+    @Override
+    void receiveDecks(JsonObject json) { if (tournament.receiveDecks(json)) refresh(); }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (tab == Tab.TOURNAMENT && tournament.showingDecks() && minecraft.player.tickCount % 20 == 0) request("decks", "");
+    }
+
     /** Modifie un tournoi programmé. */
     void openEditor(com.google.gson.JsonObject schedule) { minecraft.gui.setScreen(new TournamentEditor(this, schedule)); }
 

@@ -66,6 +66,7 @@ final class TournamentSteps {
         world.getServer().runOnServer(TournamentSteps::registration);
         ctx.waitTicks(25);
         shots(ctx, "inscriptions");
+        deckPreview(ctx, world);
         world.getServer().runOnServer(TournamentSteps::play);
         ctx.waitTicks(25);
         shots(ctx, "arbre");
@@ -384,6 +385,34 @@ final class TournamentSteps {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** « Mes decks » : le deck accepté, puis un deck refusé (Fusion interdite, deck trop petit, carte interdite). */
+    private static void deckPreview(ClientGameTestContext ctx, TestSingleplayerContext world) {
+        world.getServer().runOnServer(s -> {
+            var profile = YgoApi.get().onlineProfile(player(s).getUUID()).orElseThrow();
+            profile.lock().lock();
+            try {
+                var cards = new java.util.ArrayList<>(main(30));
+                cards.addAll(List.of(89631139L, 89631139L, other));
+                profile.addCards(89631139L, 3);
+                profile.addCards(other, 3);
+                profile.putDeck(new Deck("refuse", "Dragons", cards, List.of(fusion), List.of()));
+            } finally {
+                profile.lock().unlock();
+            }
+        });
+        press(ctx, "Mes decks");
+        ctx.waitTicks(30);
+        shots(ctx, "deck_accepte");
+        press(ctx, "✕ Dragons");
+        ctx.waitTicks(30);
+        shots(ctx, "deck_refuse");
+        ctx.runOnClient(mc -> mc.gui.screen().mouseScrolled(mc.gui.screen().width / 2 + 40, mc.gui.screen().height / 2, 0, -1));
+        for (int i = 0; i < 12; i++) ctx.runOnClient(mc -> mc.gui.screen().mouseScrolled(mc.gui.screen().width / 2 + 40, mc.gui.screen().height / 2, 0, -1));
+        ctx.waitTicks(10);
+        shots(ctx, "deck_bas");
+        press(ctx, "Retour");
     }
 
     private static void shots(ClientGameTestContext ctx, String name) {

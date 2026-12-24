@@ -2,6 +2,7 @@ package com.ygoacademy;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.JsonOps;
 import com.ygoacademy.logic.AcademyState;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Period;
@@ -11,11 +12,14 @@ import com.ygoacademy.logic.Rules;
 import com.ygoacademy.logic.Schedule;
 import com.ygoacademy.logic.Tournament;
 import com.ygocraft.core.booster.BoosterDefinition;
+import com.ygocraft.core.deck.Deck;
 import com.ygocraft.engine.card.CardData;
 import com.ygocraft.mod.api.YgoApi;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -24,13 +28,15 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 /**
- * Ce que l'écran de l'académie affiche. Le client ne fait que demander : « refresh », « cards » + une recherche, ou « sets ».
+ * Ce que l'écran de l'académie affiche. Le client ne fait que demander : « refresh », « cards » + une recherche, « sets », ou « decks ».
  * Toutes les actions de l'écran passent par les commandes {@code /academie}, donc par les mêmes contrôles.
  */
 public final class AcademyNet {
@@ -38,7 +44,7 @@ public final class AcademyNet {
 
     private static final int MAX_VIEW = 1 << 20, MAX_CARDS = 60, MAX_QUERY = 1000;
 
-    /** Serveur → client : JSON, champ {@code type} = view, cards ou sets. */
+    /** Serveur → client : JSON, champ {@code type} = view, cards, sets ou decks. */
     public record View(String json) implements CustomPacketPayload {
         public static final Type<View> TYPE = new Type<>(Identifier.fromNamespaceAndPath(AcademyMod.MOD_ID, "view"));
         static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.composite(ByteBufCodecs.stringUtf8(MAX_VIEW), View::json, View::new);
@@ -59,6 +65,7 @@ public final class AcademyNet {
         ServerPlayNetworking.registerGlobalReceiver(Request.TYPE, (r, context) -> {
             ServerPlayer player = context.player();
             if (r.what().equals("refresh")) send(player, view(player, null));
+            else if (r.what().equals("decks")) send(player, decks(player));  // toujours ceux du demandeur
             else if (r.what().equals("cards") && isAdmin(player)) send(player, cards(r.arg()));
             else if (r.what().equals("sets") && isAdmin(player)) send(player, sets());
         });
@@ -247,6 +254,51 @@ public final class AcademyNet {
             case CARD -> cardName(Long.parseLong(r.ref()));
             case BOOSTER -> Gifts.booster(r.ref()).map(BoosterDefinition::name).orElse(r.ref());
         };
+    }
+
+    /** Les decks de ce joueur, et de lui seul, face aux règles du tournoi en cours. */
+    private static JsonObject decks(ServerPlayer player) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "decks");
+        JsonArray list = new JsonArray();
+        o.add("decks", list);
+        Tournament t = Tournaments.current();
+        var profile = YgoApi.get().onlineProfile(player.getUUID()).orElse(null);
+        if (t == null || profile == null) return o;
+        List<Deck> decks;
+        String active;
+        profile.lock().lock();
+        try {
+            decks = List.copyOf(profile.decks().values());
+            active = profile.activeDeckId();
+        } finally { profile.lock().unlock(); }
+        var catalog = YgoApi.get().cards();
+        for (Deck deck : decks) {
+            Set<Long> bad = new HashSet<>();
+            JsonArray problems = new JsonArray();
+            for (Component p : Tournaments.deckProblems(t.rules(), player.getUUID(), deck, bad))
+                problems.add(ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, p).getOrThrow());
+            JsonObject e = new JsonObject();
+            e.addProperty("name", deck.name());
+            e.addProperty("active", deck.id().equals(active));
+            e.add("problems", problems);
+            e.add("main", ids(deck.main()));
+            e.add("extra", ids(deck.extra()));
+            e.add("side", ids(deck.side()));
+            // une autre illustration d'une carte en cause est en cause aussi
+            JsonArray wrong = new JsonArray();
+            deck.copiesById().keySet().stream().filter(id -> bad.contains(id) || catalog.find(id).map(c -> bad.contains(c.id())).orElse(false)
+                    || bad.contains(catalog.ruleId(id))).forEach(wrong::add);
+            e.add("bad", wrong);
+            list.add(e);
+        }
+        return o;
+    }
+
+    private static JsonArray ids(List<Long> cards) {
+        JsonArray a = new JsonArray();
+        cards.forEach(a::add);
+        return a;
     }
 
     private static JsonObject sets() {
