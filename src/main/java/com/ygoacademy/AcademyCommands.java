@@ -1,5 +1,10 @@
 package com.ygoacademy;
 
+import java.util.ArrayList;
+import java.time.YearMonth;
+import com.ygoacademy.logic.Tournament;
+import com.ygoacademy.logic.Reward;
+import com.google.gson.JsonParser;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -63,6 +68,35 @@ public final class AcademyCommands {
                 .then(admin("booster").then(literal("donner").then(boosterTarget("joueur")).then(boosterTarget("dortoir"))))
                 .then(TournamentCommands.root())
                 .then(hologram())
+                .then(literal("palmares").executes(ctx -> run(ctx, c -> Holograms.champions())))
+                .then(admin("saison")
+                        .then(literal("activer").executes(ctx -> run(ctx, c -> {
+                            if (state().season == null) state().season = YearMonth.from(AcademyStore.today());
+                            AcademyStore.changed();
+                            return tr("season.on");
+                        })))
+                        .then(literal("arreter").executes(ctx -> run(ctx, c -> {
+                            state().season = null;
+                            AcademyStore.changed();
+                            return tr("season.off");
+                        })))
+                        .then(literal("recompenses").then(argument("liste", StringArgumentType.greedyString()).executes(ctx -> run(ctx, c -> {
+                            List<Reward> rewards = new ArrayList<>();
+                            try {
+                                for (var e : JsonParser.parseString(StringArgumentType.getString(c, "liste")).getAsJsonArray()) {
+                                    Reward r = Reward.fromJson(e.getAsJsonObject());
+                                    if (r.kind() == Reward.Kind.POINTS || rewards.size() >= Tournament.MAX_REWARDS) throw new IllegalArgumentException();
+                                    TournamentCommands.checkRef(r);
+                                    rewards.add(r);
+                                }
+                            } catch (RuntimeException e) {
+                                throw error("tournament.error.draft");
+                            }
+                            state().seasonRewards.clear();
+                            state().seasonRewards.addAll(rewards);
+                            AcademyStore.changed();
+                            return tr("season.rewards_saved", rewards.size());
+                        })))))
                 .then(admin("recharger").executes(ctx -> run(ctx, c -> {
                     if (!AcademyConfig.load()) throw error("config.error");
                     AcademyStore.changed();
@@ -258,12 +292,17 @@ public final class AcademyCommands {
             hologramsChanged(c);
             return tr("hologram.created", h.id(), Component.translatable(p.translationKey()));
         })));
+        create.then(literal("champions").executes(ctx -> run(ctx, c -> {
+            var h = state().addHologram(null, Dorms.placeOf(c.getSource().getPlayerOrException()));
+            hologramsChanged(c);
+            return tr("hologram.created", h.id(), Component.translatable("ygoacademy.period.champions"));
+        })));
         return admin("hologramme").then(create)
                 .then(literal("lister").executes(ctx -> run(ctx, c -> {
                     if (state().holograms.isEmpty()) return tr("hologram.none");
                     var out = Component.empty();
                     state().holograms.values().forEach(h -> out.append(out.getSiblings().isEmpty() ? "" : "\n")
-                            .append(tr("hologram.line", h.id(), Component.translatable(h.period().translationKey()), AcademyNet.where(h))));
+                            .append(tr("hologram.line", h.id(), Component.translatable(AcademyNet.holoKey(h)), AcademyNet.where(h))));
                     return out;
                 })))
                 .then(literal("deplacer").then(hologramId().executes(ctx -> run(ctx, c -> {

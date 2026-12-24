@@ -144,6 +144,7 @@ final class TournamentSteps {
         duoDuel(ctx, world, rival);
         schedules(ctx, world, rival);
         watching(ctx, world, rival);
+        extras(ctx, world);
         server.runOnServer(s -> s.getPlayerList().remove(s.getPlayerList().getPlayer(rival)));
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
     }
@@ -206,6 +207,7 @@ final class TournamentSteps {
         var server = world.getServer();
         UUID other = new UUID(9, 12);
         var before = new Tournament[1];
+        var previous = new long[1][];
         server.runOnServer(s -> join(s, other, "Autre"));
         server.waitFor(s -> YgoApi.get().onlineProfile(other).isPresent(), 400);
         server.runOnServer(s -> {
@@ -214,6 +216,7 @@ final class TournamentSteps {
             check(AcademyClientTest.run(s, true, "tournoi creer " + new Tournament("Public", rules, List.of()).toJson()), "créer");
             deck(rival, main(40), List.of());
             deck(other, main(40), List.of());
+            current().winPoints(30);
             current().register(rival);
             current().register(other);
             check(!AcademyClientTest.run(s, false, "tournoi regarder Rival"), "aucun duel à regarder");
@@ -238,12 +241,75 @@ final class TournamentSteps {
             var viewer = player(s);
             check(viewer.getX() == x, "pas déplacé");
             check(DuelManager.get().duelIdOf(viewer.getUUID()) != null && !YgoApi.get().isDueling(viewer.getUUID()), "spectateur");
-            check(AcademyClientTest.run(s, true, "tournoi annuler confirmer"), "annuler");
+            var state = AcademyStore.state();
+            var rivalDorm = state.roster.dormOf(rival).orElseThrow();
+            long points = state.points.total(Period.DAY, rivalDorm);
+            int champions = state.champions.size();
+            DuelManager.get().forfeit(s.getPlayerList().getPlayer(other));
+            previous[0] = new long[]{points, champions};
+        });
+        server.waitFor(s -> current().finished(), 300);
+        server.runOnServer(s -> {
+            var state = AcademyStore.state();
+            var rivalDorm = state.roster.dormOf(rival).orElseThrow();
+            long points = previous[0][0];
+            int champions = (int) previous[0][1];
+            check(state.points.total(Period.DAY, rivalDorm) >= points + 30, "points pour la victoire en duel");
+            check(state.champions.size() == champions + 1 && state.champions.getLast().winners().equals("Rival"), "palmarès");
             AcademyStore.state().tournament = before[0];
             AcademyStore.changed();
             s.getPlayerList().remove(s.getPlayerList().getPlayer(other));
         });
         ctx.runOnClient(mc -> mc.gui.setScreen(null));
+    }
+
+    /** Palmarès, saisons, hologramme des champions, rappels et liste des programmés vue à l'écran. */
+    private static void extras(ClientGameTestContext ctx, TestSingleplayerContext world) {
+        var server = world.getServer();
+        var finished = new Tournament[1];
+        server.runOnServer(s -> {
+            finished[0] = current();
+            check(AcademyClientTest.run(s, true, "saison activer"), "saisons");
+            check(AcademyClientTest.run(s, true, "saison recompenses [{place:1,dorm:true,kind:MONEY,amount:100,ref:''}]"), "récompense de saison");
+            check(!AcademyClientTest.run(s, true, "saison recompenses [{place:1,dorm:true,kind:POINTS,amount:1,ref:''}]"), "pas de points en prix");
+            check(!AcademyClientTest.run(s, false, "saison arreter"), "réservé aux admins");
+            var state = AcademyStore.state();
+            int gifts = state.gifts.size(), past = state.seasons.size();
+            var month = state.season;
+            com.ygoacademy.Tournaments.season(month.plusMonths(1));
+            check(state.seasons.size() == past + 1 && state.gifts.size() > gifts && state.points.total(Period.TOTAL, Dorm.RED) == 0, "saison terminée");
+            state.season = month;
+            var now = java.time.LocalDateTime.of(2027, 3, 1, 19, 0);
+            state.tournament = new Tournament("Rappel", current().rules(), List.of()).autoStart(now.plusMinutes(20));
+            var before = current();
+            com.ygoacademy.Tournaments.schedules(now);
+            com.ygoacademy.Tournaments.schedules(now.plusMinutes(10));
+            com.ygoacademy.Tournaments.schedules(now.plusMinutes(19));
+            check(current() == before, "rappels sans rien lancer");
+            check(AcademyClientTest.run(s, true, "tournoi annuler confirmer"), "annuler");
+            check(AcademyClientTest.run(s, false, "palmares"), "palmarès pour tous");
+            check(AcademyClientTest.run(s, true, "hologramme creer champions"), "hologramme des champions");
+        });
+        ctx.waitTicks(30);
+        server.runOnServer(s -> check(AcademyClientTest.run(s, false, "classement"), "classement"));
+        ctx.waitForScreen(AcademyScreen.class);
+        ctx.waitTicks(10);
+        press(ctx, "Palmarès");
+        ctx.waitTicks(5);
+        shots(ctx, "palmares");
+        press(ctx, "Récompense de saison");
+        ctx.waitTicks(5);
+        shots(ctx, "saison");
+        press(ctx, "Retour");
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> mc.gui.setScreen(null));
+        server.runOnServer(s -> {
+            AcademyStore.state().season = null;
+            var holos = AcademyStore.state().holograms;
+            holos.values().stream().filter(h -> h.period() == null).map(h -> h.id()).toList().forEach(holos::remove);
+            AcademyStore.state().tournament = finished[0];
+            AcademyStore.changed();
+        });
     }
 
     private static String tab(MinecraftServer s) { return com.ygoacademy.Tournaments.tabText().getString(); }

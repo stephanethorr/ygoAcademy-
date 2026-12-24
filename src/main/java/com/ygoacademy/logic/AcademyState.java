@@ -5,11 +5,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -17,7 +19,7 @@ import java.util.UUID;
 public final class AcademyState {
     public static final int FORMAT = 1;
 
-    /** Un classement en texte flottant. */
+    /** Un classement en texte flottant ; sans période : le palmarès des champions. */
     public record Hologram(int id, Period period, Place place) {}
 
     public final Roster roster;
@@ -35,6 +37,39 @@ public final class AcademyState {
 
     /** Tournois programmés, par numéro. */
     public final Map<Integer, Schedule> schedules = new TreeMap<>();
+
+    /** Vainqueurs des tournois et saisons terminées, du plus ancien au plus récent. */
+    public final List<Champion> champions = new ArrayList<>();
+    public final List<Season> seasons = new ArrayList<>();
+    /** Mois de la saison en cours ; {@code null} = saisons désactivées (le total n'est jamais remis à zéro). */
+    public YearMonth season;
+    public final List<Reward> seasonRewards = new ArrayList<>();
+
+    public void addChampion(Champion c) {
+        champions.add(c);
+        if (champions.size() > Champion.KEPT) champions.removeFirst();
+    }
+
+    /** Au changement de mois : range la saison et remet le total à zéro (le jour et la semaine suivent leur propre rythme). */
+    public Optional<Season> endSeason(YearMonth now) {
+        if (season == null || !now.isAfter(season)) return Optional.empty();
+        Map<Dorm, Long> scores = new EnumMap<>(Dorm.class);
+        String best = "";
+        long bestPoints = 0;
+        for (Points.DormLine line : points.ranking(Period.TOTAL, roster)) {
+            scores.put(line.dorm(), line.points());
+            for (Points.PlayerLine p : line.players()) if (p.points() > bestPoints) {
+                bestPoints = p.points();
+                best = roster.name(p.player());
+            }
+        }
+        Season done = new Season(season, scores, best);
+        seasons.add(done);
+        if (seasons.size() > Season.KEPT) seasons.removeFirst();
+        points.clear(Period.TOTAL);
+        season = now;
+        return Optional.of(done);
+    }
 
     public AcademyState(LocalDate today) { this(new Roster(), new Points(today)); }
 
@@ -61,7 +96,7 @@ public final class AcademyState {
         holograms.values().forEach(h -> {
             JsonObject e = new JsonObject();
             e.addProperty("id", h.id());
-            e.addProperty("period", h.period().name());
+            if (h.period() != null) e.addProperty("period", h.period().name());
             e.add("place", h.place().toJson());
             holos.add(e);
         });
@@ -79,6 +114,14 @@ public final class AcademyState {
         JsonArray planned = new JsonArray();
         schedules.values().forEach(p -> planned.add(p.toJson()));
         o.add("schedules", planned);
+        JsonArray won = new JsonArray(), past = new JsonArray(), prizes = new JsonArray();
+        champions.forEach(c -> won.add(c.toJson()));
+        seasons.forEach(x -> past.add(x.toJson()));
+        seasonRewards.forEach(r -> prizes.add(r.toJson()));
+        o.add("champions", won);
+        o.add("seasons", past);
+        o.add("season_rewards", prizes);
+        if (season != null) o.addProperty("season", season.toString());
         return o;
     }
 
@@ -90,7 +133,7 @@ public final class AcademyState {
         for (JsonElement e : o.getAsJsonArray("holograms")) {
             JsonObject h = e.getAsJsonObject();
             int id = h.get("id").getAsInt();
-            s.holograms.put(id, new Hologram(id, Period.valueOf(h.get("period").getAsString()), Place.fromJson(h.getAsJsonObject("place"))));
+            s.holograms.put(id, new Hologram(id, h.has("period") ? Period.valueOf(h.get("period").getAsString()) : null, Place.fromJson(h.getAsJsonObject("place"))));
         }
         for (JsonElement e : o.getAsJsonArray("gifts")) s.gifts.add(Gift.fromJson(e.getAsJsonObject()));
         if (o.has("tournament")) s.tournament = Tournament.fromJson(o.getAsJsonObject("tournament"));
@@ -101,6 +144,10 @@ public final class AcademyState {
             Schedule p = Schedule.fromJson(e.getAsJsonObject());
             s.schedules.put(p.id(), p);
         }
+        if (o.has("champions")) for (JsonElement e : o.getAsJsonArray("champions")) s.champions.add(Champion.fromJson(e.getAsJsonObject()));
+        if (o.has("seasons")) for (JsonElement e : o.getAsJsonArray("seasons")) s.seasons.add(Season.fromJson(e.getAsJsonObject()));
+        if (o.has("season_rewards")) for (JsonElement e : o.getAsJsonArray("season_rewards")) s.seasonRewards.add(Reward.fromJson(e.getAsJsonObject()));
+        if (o.has("season")) s.season = YearMonth.parse(o.get("season").getAsString());
         return s;
     }
 }

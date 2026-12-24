@@ -37,6 +37,8 @@ public final class TournamentEditor extends BaseScreen {
     private Schedule.Repeat repeat;
     private DayOfWeek day;
     private String time = "20:00", open = "15", date = "";
+    private String winPoints = "";
+    private boolean season;                                        // seulement les récompenses de fin de saison
     private Integer editing;                                       // numéro du programme modifié
     /** Bornes tapées : « atk_min » → « 1000 » ; vide = pas de borne. */
     private final Map<String, String> bounds = new HashMap<>();
@@ -66,7 +68,19 @@ public final class TournamentEditor extends BaseScreen {
         duo = draft.has("duo") && draft.get("duo").getAsBoolean();
         randomTeams = !duo || draft.get("random_teams").getAsBoolean();
         fill(draft.getAsJsonObject("rules"));
+        winPoints = draft.has("win_points") && draft.get("win_points").getAsInt() > 0 ? draft.get("win_points").getAsString() : "";
         draft.getAsJsonArray("rewards").forEach(r -> rewards.add(r.getAsJsonObject()));
+    }
+
+    /** Récompenses de fin de saison : la page des prix seule, pour le dortoir vainqueur. */
+    TournamentEditor(AcademyScreen parent, JsonArray current) {
+        super(tr("ui.season_rewards"));
+        this.parent = parent;
+        season = true;
+        page = Page.REWARDS;
+        place = 1;
+        dorm = true;
+        current.forEach(r -> rewards.add(r.getAsJsonObject().deepCopy()));
     }
 
     @Override
@@ -101,7 +115,7 @@ public final class TournamentEditor extends BaseScreen {
     // ------------------------------------------------------------------ envoi
 
     private boolean valid() {
-        return lp.matches("\\d{0,5}") && bounds.values().stream().allMatch(b -> b.matches("\\d{0,5}"));
+        return lp.matches("\\d{0,5}") && winPoints.matches("\\d{0,5}") && bounds.values().stream().allMatch(b -> b.matches("\\d{0,5}"));
     }
 
     private JsonObject rules() {
@@ -156,11 +170,19 @@ public final class TournamentEditor extends BaseScreen {
     }
 
     private void create() {
+        if (season) {
+            JsonArray prizes = new JsonArray();
+            rewards.forEach(prizes::add);
+            command("saison recompenses " + prizes);
+            back();
+            return;
+        }
         JsonObject o = named();
         JsonArray list = new JsonArray();
         rewards.forEach(list::add);
         o.add("rewards", list);
         o.addProperty("duo", duo);
+        o.addProperty("win_points", winPoints.isEmpty() ? 0 : Integer.parseInt(winPoints));
         o.addProperty("random_teams", randomTeams);
         if (repeat == null) {
             created = true;
@@ -215,7 +237,7 @@ public final class TournamentEditor extends BaseScreen {
         frame();
         List<Choice> pages = new ArrayList<>();
         for (Page p : Page.values()) pages.add(new Choice(tr("ui.page." + p.name().toLowerCase(Locale.ROOT)), Ui.GOLD, page == p, () -> show(p)));
-        row(x + PAD, y + 24, w - 2 * PAD, pages);
+        if (!season) row(x + PAD, y + 24, w - 2 * PAD, pages);
         switch (page) {
             case GENERAL -> initGeneral();
             case CARDS -> initCards();
@@ -225,7 +247,7 @@ public final class TournamentEditor extends BaseScreen {
             case WHEN -> initWhen();
         }
         button(x + PAD, y + 4, 52, tr("ui.back"), Ui.GOLD, false, true, this::back);
-        button(x + w - PAD - 68, y + 4, 68, tr(editing != null ? "ui.save" : repeat != null ? "ui.schedule" : "ui.create"), 0xFF55DD77, false, !name.isBlank() && valid() && whenValid(), this::create);
+        button(x + w - PAD - 68, y + 4, 68, tr(editing != null || season ? "ui.save" : repeat != null ? "ui.schedule" : "ui.create"), 0xFF55DD77, false, season || !name.isBlank() && valid() && whenValid(), this::create);
     }
 
     private int half() { return (w - 2 * PAD - 8) / 2; }
@@ -247,6 +269,7 @@ public final class TournamentEditor extends BaseScreen {
                 new Choice(tr("ui.three_games"), Ui.GOLD, bestOf == 3, () -> { bestOf = 3; refresh(); })));
         box(lx, top + 75, half, tr("ui.lp"), lp, 5, s -> { lp = s; refresh(); });
         range("main", lx, top + 107, half);
+        box(lx, top + 139, half, tr("ui.win_points"), winPoints, 5, s -> { winPoints = s; refresh(); });
         JsonObject presets = parent.view().getAsJsonObject("presets");
         List<String> names = new ArrayList<>(presets.keySet());
         row(rx, top + 11, half, List.of(new Choice(tr("ui.solo"), Ui.GOLD, !duo, () -> { duo = false; refresh(); }),
@@ -310,11 +333,11 @@ public final class TournamentEditor extends BaseScreen {
         int lx = x + PAD, lw = rewardsX() - 6 - lx, rx = rewardsX(), rw = x + w - PAD - rx;
         List<Choice> places = new ArrayList<>(), kinds = new ArrayList<>();
         for (int p : new int[]{1, 2, 0}) places.add(new Choice(tr("reward.place." + p), Ui.GOLD, place == p, () -> { place = p; refresh(); }));
-        row(lx, top, lw, places);
-        row(lx, top + 18, lw, List.of(new Choice(tr("ui.to_player"), Ui.GOLD, !dorm, () -> { dorm = false; refresh(); }),
+        if (!season) row(lx, top, lw, places);
+        if (!season) row(lx, top + 18, lw, List.of(new Choice(tr("ui.to_player"), Ui.GOLD, !dorm, () -> { dorm = false; refresh(); }),
                 new Choice(tr("ui.to_dorm"), Ui.GOLD, dorm, () -> { dorm = true; refresh(); })));
         for (Reward.Kind k : Reward.Kind.values())
-            kinds.add(new Choice(tr("ui.kind." + k.name().toLowerCase(Locale.ROOT)), Ui.GOLD, kind == k, () -> { kind = k; pickerScroll = 0; refresh(); }));
+            if (!season || k != Reward.Kind.POINTS) kinds.add(new Choice(tr("ui.kind." + k.name().toLowerCase(Locale.ROOT)), Ui.GOLD, kind == k, () -> { kind = k; pickerScroll = 0; refresh(); }));
         row(lx, top + 36, lw, kinds);
         boolean listed = kind == Reward.Kind.CARD || kind == Reward.Kind.BOOSTER;
         Map<String, String> chosen = kind == Reward.Kind.CARD ? cards : boosters;
@@ -355,6 +378,7 @@ public final class TournamentEditor extends BaseScreen {
                 label(g, "ui.match", lx, top + 32);
                 label(g, "ui.lp", lx, top + 64);
                 label(g, "ui.deck_size", lx, top + 96);
+                label(g, "ui.win_points", lx, top + 128);
                 label(g, "ui.format", lx + half() + 8, top);
                 label(g, "ui.presets", lx + half() + 8, top + 46);
             }
@@ -380,7 +404,7 @@ public final class TournamentEditor extends BaseScreen {
                 if (repeat != Schedule.Repeat.DAILY) label(g, repeat == Schedule.Repeat.ONCE ? "ui.date" : "ui.day", lx + half() + 8, top + 21);
             }
         }
-        drawFooter(g, tr("ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
+        drawFooter(g, tr(season ? "ui.page_help.season" : "ui.page_help." + page.name().toLowerCase(Locale.ROOT)), Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 

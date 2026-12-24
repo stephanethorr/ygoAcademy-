@@ -117,13 +117,24 @@ public final class AcademyNet {
         o.addProperty("arena", s.arena != null);
         o.addProperty("away", s.returns.containsKey(player.getUUID()));
         if (s.tournament != null) o.add("tournament", tournament(s, player));
+        JsonArray schedules = new JsonArray(), champions = new JsonArray(), seasons = new JsonArray(), prizes = new JsonArray();
+        s.schedules.values().forEach(p -> schedules.add(schedule(p)));
+        s.champions.reversed().stream().limit(30).forEach(c -> champions.add(c.toJson()));
+        s.seasons.reversed().stream().limit(12).forEach(x -> seasons.add(x.toJson()));
+        s.seasonRewards.forEach(r -> {
+            JsonObject e = r.toJson();
+            e.addProperty("label", label(r));
+            prizes.add(e);
+        });
+        o.add("schedules", schedules);
+        o.add("champions", champions);
+        o.add("seasons", seasons);
+        o.add("season_rewards", prizes);
+        o.addProperty("season", s.season != null);
         if (admin) {
             JsonObject presets = new JsonObject();
             s.presets.forEach((name, rules) -> presets.add(name, withCardNames(rules)));
             o.add("presets", presets);
-            JsonArray schedules = new JsonArray();
-            s.schedules.values().forEach(p -> schedules.add(schedule(p)));
-            o.add("schedules", schedules);
             JsonArray players = new JsonArray(), holograms = new JsonArray(), places = new JsonArray();
             s.roster.knownNames().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(name -> {
                 JsonObject e = new JsonObject();
@@ -134,7 +145,7 @@ public final class AcademyNet {
             s.holograms.values().forEach(h -> {
                 JsonObject e = new JsonObject();
                 e.addProperty("id", h.id());
-                e.addProperty("period", h.period().name());
+                if (h.period() != null) e.addProperty("period", h.period().name());
                 e.addProperty("where", where(h));
                 holograms.add(e);
             });
@@ -163,6 +174,7 @@ public final class AcademyNet {
         o.addProperty("registered", t.players().contains(viewer.getUUID()));
         o.addProperty("playing", t.started() && !t.finished() && t.active(viewer.getUUID()));
         if (t.autoStart() != null && !t.started()) o.addProperty("auto_start", Tournaments.TIME.format(t.autoStart()));
+        o.addProperty("win_points", t.winPoints());
         o.addProperty("duo", t.duo());
         o.addProperty("random_teams", t.randomTeams());
         o.addProperty("count", t.players().size());
@@ -250,6 +262,8 @@ public final class AcademyNet {
         o.add("sets", list);
         return o;
     }
+
+    static String holoKey(AcademyState.Hologram h) { return h.period() == null ? "ygoacademy.period.champions" : h.period().translationKey(); }
 
     static String where(AcademyState.Hologram h) {
         var p = h.place();

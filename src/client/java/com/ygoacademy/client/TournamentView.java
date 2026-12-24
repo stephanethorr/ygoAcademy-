@@ -47,7 +47,7 @@ final class TournamentView {
         List<BaseScreen.Choice> row = new ArrayList<>();
         JsonObject t = data();
         boolean over = t == null || t.has("winner");
-        if (planning && admin()) {
+        if (planning) {
             initSchedules();
             return;
         }
@@ -69,8 +69,8 @@ final class TournamentView {
             }
             if (!over) row.add(s.confirm("ui.cancel_tournament", true, () -> s.command("tournoi annuler confirmer")));
             if (over) row.add(new BaseScreen.Choice(tr("ui.create_tournament"), Ui.GOLD, false, s::openEditor));
-            if (over || !started()) row.add(new BaseScreen.Choice(tr("ui.scheduled", schedules().size()), Ui.GOLD, false, () -> { planning = true; textScroll = 0; s.refresh(); }));
         }
+        if (over || !started()) row.add(new BaseScreen.Choice(tr("ui.scheduled", schedules().size()), Ui.GOLD, false, () -> { planning = true; textScroll = 0; s.refresh(); }));
         boolean away = s.view().get("away").getAsBoolean(), arena = s.view().get("arena").getAsBoolean();
         if (away) s.button(left(), s.y + 4, 62, tr("ui.go_back"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi retour"); s.onClose(); });
         else if (arena && !over && t.get("registered").getAsBoolean()) s.button(left(), s.y + 4, 62, tr("ui.go_arena"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi aller"); s.onClose(); });
@@ -78,14 +78,16 @@ final class TournamentView {
         if (!row.isEmpty()) s.row(left(), s.top, width(), row);
     }
 
-    private static final int ROW = 27;
+    private static final int ROW = 38;
 
     private void initSchedules() {
-        s.row(left(), s.top, width(), List.of(new BaseScreen.Choice(tr("ui.back"), Ui.GOLD, false, () -> { planning = false; textScroll = 0; s.refresh(); }),
-                new BaseScreen.Choice(tr("ui.create_tournament"), 0xFF55DD77, false, s::openEditor)));
+        List<BaseScreen.Choice> top = new ArrayList<>();
+        top.add(new BaseScreen.Choice(tr("ui.back"), Ui.GOLD, false, () -> { planning = false; textScroll = 0; s.refresh(); }));
+        if (admin()) top.add(new BaseScreen.Choice(tr("ui.create_tournament"), 0xFF55DD77, false, s::openEditor));
+        s.row(left(), s.top, width(), top);
         JsonArray list = schedules();
         textScroll = Math.clamp(textScroll, 0, Math.max(0, list.size() - visibleSchedules()));
-        for (int i = 0; i < Math.min(visibleSchedules(), list.size()); i++) {
+        for (int i = 0; admin() && i < Math.min(visibleSchedules(), list.size()); i++) {
             JsonObject p = list.get(textScroll + i).getAsJsonObject();
             int id = p.get("id").getAsInt(), y = contentTop() + i * ROW + 3;
             s.button(left() + width() - 86, y, 62, tr("ui.edit"), 0xFF7FB8FF, false, true, () -> s.openEditor(p));
@@ -102,10 +104,15 @@ final class TournamentView {
         for (int i = 0; i < Math.min(visibleSchedules(), list.size()); i++) {
             JsonObject p = list.get(textScroll + i).getAsJsonObject();
             int y = contentTop() + i * ROW;
-            Ui.slot(g, left(), y, width() - 90, ROW - 2);
-            g.text(font, Ui.cut(font, p.getAsJsonObject("draft").get("name").getAsString(), width() - 100), left() + 5, y + 3, Ui.TEXT, false);
+            int bw = width() - (admin() ? 90 : 0);
+            Ui.slot(g, left(), y, bw, ROW - 2);
+            MutableComponent prizes = Component.empty();
+            for (JsonElement r : p.getAsJsonObject("draft").getAsJsonArray("rewards"))
+                prizes.append(prizes.getSiblings().isEmpty() ? "" : ", ").append(who(r.getAsJsonObject())).append(" : ").append(what(r.getAsJsonObject()));
+            g.text(font, Ui.cut(font, prizes.getSiblings().isEmpty() ? tr("ui.no_reward").getString() : prizes.getString(), bw - 10), left() + 5, y + 25, Ui.GOLD, false);
+            g.text(font, Ui.cut(font, p.getAsJsonObject("draft").get("name").getAsString(), bw - 10), left() + 5, y + 3, Ui.TEXT, false);
             MutableComponent when = tr("ui.when." + p.get("repeat").getAsString().toLowerCase(Locale.ROOT)).append(" · ").append(tr("ui.next", p.get("when").getAsString()));
-            g.text(font, Ui.cut(font, when.getString(), width() - 100), left() + 5, y + 14, Ui.DIM, false);
+            g.text(font, Ui.cut(font, when.getString(), bw - 10), left() + 5, y + 14, Ui.DIM, false);
         }
     }
 
@@ -162,7 +169,7 @@ final class TournamentView {
     void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         Font font = s.getFont();
         JsonObject t = data();
-        if (planning && admin()) {
+        if (planning) {
             drawSchedules(g, font);
             return;
         }
@@ -220,6 +227,8 @@ final class TournamentView {
         }
         out.add(tr("ui.rules_title").withColor(Ui.GOLD));
         out.addAll(rulesText(rules));
+        out.add(Component.literal(" "));
+        if (t.get("win_points").getAsInt() > 0) out.add(tr("ui.win_points_line", t.get("win_points").getAsInt()));
         out.add(Component.literal(" "));
         out.add(tr("ui.rewards_title").withColor(Ui.GOLD));
         JsonArray rewards = t.getAsJsonArray("rewards");

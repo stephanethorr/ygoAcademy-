@@ -56,6 +56,8 @@ public final class AcademyScreen extends BaseScreen {
     /** Modifie un tournoi programmé. */
     void openEditor(com.google.gson.JsonObject schedule) { minecraft.gui.setScreen(new TournamentEditor(this, schedule)); }
 
+    void openSeasonEditor() { minecraft.gui.setScreen(new TournamentEditor(this, view.getAsJsonArray("season_rewards"))); }
+
     void openEditor() {
         if (editor == null) editor = new TournamentEditor(this);
         minecraft.gui.setScreen(editor);
@@ -92,17 +94,52 @@ public final class AcademyScreen extends BaseScreen {
     private int leftW() { return Math.min(130, w / 3); }
     private int rightW() { return x + w - PAD - rightX(); }
 
+    private boolean honours;                                       // palmarès affiché à la place du classement
+    private static final int HONOUR_LINE = 11;
+
+    private List<Component> honourLines() {
+        List<Component> out = new ArrayList<>();
+        out.add(tr("champions.title").withColor(Ui.GOLD));
+        for (JsonElement e : view.getAsJsonArray("champions")) {
+            JsonObject c = e.getAsJsonObject();
+            out.add(tr("champions.line", shortDate(c.get("date").getAsString()), c.get("winners").getAsString(), c.get("tournament").getAsString()));
+        }
+        if (out.size() == 1) out.add(tr("champions.none").withColor(Ui.DIM));
+        out.add(Component.literal(" "));
+        out.add(tr(view.get("season").getAsBoolean() ? "season.title_on" : "season.title_off").withColor(Ui.GOLD));
+        for (JsonElement e : view.getAsJsonArray("season_rewards"))
+            out.add(Component.literal("• ").append(TournamentView.what(e.getAsJsonObject())));
+        for (JsonElement e : view.getAsJsonArray("seasons")) {
+            JsonObject x = e.getAsJsonObject();
+            var line = Component.literal(x.get("month").getAsString() + " :");
+            for (var p : x.getAsJsonObject("points").entrySet())
+                line.append(" ").append(dormName(Dorm.valueOf(p.getKey()))).append(" " + number(p.getValue().getAsLong()));
+            out.add(line);
+            if (!x.get("best").getAsString().isEmpty()) out.add(tr("season.best", x.get("best").getAsString()).withColor(Ui.DIM));
+        }
+        return out;
+    }
+
+    private static String shortDate(String iso) { return iso.substring(8) + "/" + iso.substring(5, 7); }
+
     private void initRanking() {
         int pw = 58, by = top;
+        button(x + PAD + 3 * (pw + 3), by, pw, tr("ui.honours"), Ui.GOLD, honours, true, () -> { honours = !honours; scroll = 0; refresh(); });
+        if (honours && admin()) {
+            boolean on = view.get("season").getAsBoolean();
+            row(x + PAD, bottom() - BTN, w - 2 * PAD, List.of(confirm(on ? "ui.season_stop" : "ui.season_start", true, () -> command("saison " + (on ? "arreter" : "activer"))),
+                    new Choice(tr("ui.season_rewards"), Ui.GOLD, false, this::openSeasonEditor)));
+        }
         for (Period p : Period.values())
-            button(x + PAD + p.ordinal() * (pw + 3), by, pw, Component.translatable(p.translationKey()), Ui.GOLD, period == p, true, () -> {
+            button(x + PAD + p.ordinal() * (pw + 3), by, pw, Component.translatable(p.translationKey()), Ui.GOLD, !honours && period == p, true, () -> {
+                honours = false;
                 period = p;
                 scroll = 0;
                 refresh();
             });
         Dorm mine = myDorm();
         boolean ready = mine != null && view.get("home").getAsBoolean();
-        int bw = Math.min(130, w - 2 * PAD - 3 * (pw + 3));
+        int bw = Math.min(130, w - 2 * PAD - 4 * (pw + 3));
         button(x + w - PAD - bw, by, bw, tr("ui.my_dorm"), mine == null ? Ui.GOLD : Ui.color(mine), false, ready, () -> {
             command("dortoir");
             onClose();
@@ -186,10 +223,11 @@ public final class AcademyScreen extends BaseScreen {
     }
 
     private void initHolograms() {
-        int third = (w - 2 * PAD - 6) / 3, listTop = top + 36, visible = (bottom() - listTop) / (BTN + 3);
+        int quarter = (w - 2 * PAD - 9) / 4, listTop = top + 36, visible = (bottom() - listTop) / (BTN + 3);
         for (Period p : Period.values())
-            button(x + PAD + p.ordinal() * (third + 3), top + 13, third, Component.translatable(p.translationKey()), Ui.GOLD, false, true,
+            button(x + PAD + p.ordinal() * (quarter + 3), top + 13, quarter, Component.translatable(p.translationKey()), Ui.GOLD, false, true,
                     () -> command("hologramme creer " + p.command()));
+        button(x + PAD + 3 * (quarter + 3), top + 13, quarter, tr("period.champions"), Ui.GOLD, false, true, () -> command("hologramme creer champions"));
         JsonArray list = view.getAsJsonArray("holograms");
         scroll = Math.clamp(scroll, 0, Math.max(0, list.size() - visible));
         for (int i = 0; i < Math.min(visible, list.size()); i++) {
@@ -261,12 +299,22 @@ public final class AcademyScreen extends BaseScreen {
             JsonObject o = list.get(scroll + i).getAsJsonObject();
             int ry = listTop + i * (BTN + 3);
             Ui.slot(g, x + PAD, ry, w - 2 * PAD - 166, BTN);
-            Component line = tr("hologram.line", o.get("id").getAsInt(), Component.translatable(Period.valueOf(o.get("period").getAsString()).translationKey()), o.get("where").getAsString());
+            Component line = tr("hologram.line", o.get("id").getAsInt(), Component.translatable(o.has("period") ? Period.valueOf(o.get("period").getAsString()).translationKey() : "ygoacademy.period.champions"), o.get("where").getAsString());
             g.text(font, Ui.cut(font, line.getString(), w - 2 * PAD - 174), x + PAD + 4, ry + 4, Ui.TEXT, false);
         }
     }
 
     private void drawRanking(GuiGraphicsExtractor g) {
+        if (honours) {
+            int ly = top + BTN + 5, height = bottom() - ly - (admin() ? BTN + 3 : 0), visible = (height - 6) / HONOUR_LINE;
+            Ui.slot(g, x + PAD, ly, w - 2 * PAD, height);
+            List<Component> lines = honourLines();
+            scroll = Math.clamp(scroll, 0, Math.max(0, lines.size() - visible));
+            for (int i = 0; i < Math.min(visible, lines.size()); i++)
+                g.text(font, Ui.cut(font, lines.get(scroll + i).getString(), w - 2 * PAD - 10), x + PAD + 5, ly + 5 + i * HONOUR_LINE,
+                        lines.get(scroll + i).getStyle().getColor() == null ? Ui.TEXT : 0xFF000000 | lines.get(scroll + i).getStyle().getColor().getValue(), false);
+            return;
+        }
         int gy = top + BTN + 5, colW = (w - 2 * PAD - 8) / 3, listTop = gy + 34, visible = (bottom() - listTop - 4) / ROW;
         JsonArray dorms = view.getAsJsonObject("rankings").getAsJsonArray(period.name());
         int longest = 0;

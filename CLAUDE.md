@@ -34,6 +34,9 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
     tout seuls. Un joueur ne change jamais d'équipe lui-même : seul un admin le fait, par `/academie team <slifer|ra|obelisque> <joueur>`.
 16. **Auto-complétion** (Tab) sur chaque argument de chaque commande.
 17. Toute nouvelle règle donnée par le propriétaire s'ajoute à cette liste.
+18. Points de dortoir automatiques : **seulement** les duels de tournoi (jamais les duels libres, pour éviter l'arrangement
+    entre amis).
+19. Regarder un duel de tournoi ne téléporte jamais le spectateur.
 
 ## Commandes
 
@@ -43,7 +46,7 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
 
 ## Où est quoi
 
-- `logic/` : `Roster` (équipes), `Points` (périodes, classements), `Gift`, `Rules` / `Tournament` / `Reward` / `Schedule` (tournois), `AcademyState` (tout ce qui est sauvegardé).
-- `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `Tournaments`, `Arena` (lieu du tournoi), `AcademyCommands`, `TournamentCommands`, `AcademyNet`.
+- `logic/` : `Roster` (équipes), `Points` (périodes, classements), `Gift`, `Rules` / `Tournament` / `Reward` / `Schedule` (tournois), `Champion` / `Season` (palmarès, saisons), `AcademyState` (tout ce qui est sauvegardé).
+- `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `Tournaments`, `Party` (rappels, victoire), `Arena` (lieu du tournoi), `AcademyCommands`, `TournamentCommands`, `AcademyNet`.
 - `src/client` : `AcademyScreen`, `TournamentView` (onglet), `TournamentEditor` (création) ; `BaseScreen` et `Ui` = style commun, à
   réutiliser pour tout nouvel écran.

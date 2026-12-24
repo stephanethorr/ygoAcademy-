@@ -1,5 +1,6 @@
 package com.ygoacademy;
 
+import com.ygoacademy.logic.Champion;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Gift;
 import com.ygoacademy.logic.Points;
@@ -21,6 +22,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,8 +51,8 @@ public final class Tournaments {
 
     static void init() {
         ServerLifecycleEvents.SERVER_STARTED.register(s -> server = s);
-        ServerLifecycleEvents.SERVER_STOPPED.register(s -> { server = null; duels.clear(); ready.clear(); absent.clear(); tabs.clear(); });
-        ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) { schedules(now()); checkAbsences(); launchDuels(); sendTabs(); } });
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> { server = null; duels.clear(); ready.clear(); absent.clear(); tabs.clear(); lastCheck = null; });
+        ServerTickEvents.END_SERVER_TICK.register(s -> { if (s.getTickCount() % 20 == 0) { schedules(now()); checkAbsences(); launchDuels(); sendTabs(); season(YearMonth.now(AcademyConfig.get().zone())); } });
         ServerPlayConnectionEvents.JOIN.register((listener, sender, s) -> {
             UUID id = listener.getPlayer().getUUID();
             tabs.remove(id);                                       // nouvel écran : à renvoyer
@@ -129,10 +131,19 @@ public final class Tournaments {
 
     static LocalDateTime now() { return LocalDateTime.now(AcademyConfig.get().zone()); }
 
+    private static final int[] REMINDERS = {10, 1};
+    private static LocalDateTime lastCheck;
+
     /** Ouvre les inscriptions des tournois programmés, puis les lance à l'heure dite. */
     public static void schedules(LocalDateTime now) {
         var state = AcademyStore.state();
         Tournament t = state.tournament;
+        if (t != null && !t.started() && t.autoStart() != null && lastCheck != null)
+            for (int minutes : REMINDERS) {
+                LocalDateTime mark = t.autoStart().minusMinutes(minutes);
+                if (lastCheck.isBefore(mark) && !now.isBefore(mark) && now.isBefore(t.autoStart())) Party.remind(server, t.name(), minutes);
+            }
+        lastCheck = now;
         if (t != null && !t.started() && t.autoStart() != null && !now.isBefore(t.autoStart())) {
             if (t.players().size() >= t.minPlayers()) begin(t);
             else {
@@ -250,7 +261,10 @@ public final class Tournaments {
         List<UUID> pair = duels.remove(duel);
         Tournament t = current();
         if (pair == null || t == null || winner == null && !REAL_DRAWS.contains(reason)) return;      // arrêté sans résultat : à rejouer
-        t.between(pair.get(0), pair.get(1)).ifPresent(m -> change(() -> t.report(m, winner, new SplittableRandom())));
+        t.between(pair.get(0), pair.get(1)).ifPresent(m -> {
+            change(() -> t.report(m, winner, new SplittableRandom()));
+            if (winner != null && m.winner() != null && m.winner().equals(t.entrant(winner))) winPoints(t, m.winner());
+        });
     }
 
     /** @return ce qui empêche le deck actif de ce joueur de participer, ou {@code null} */
@@ -308,6 +322,10 @@ public final class Tournaments {
         if (!t.finished() || wasFinished) return;
         everyone(Component.translatable("ygoacademy.tournament.won", label(t, t.winner().orElseThrow()), t.name())
                 .withStyle(ChatFormatting.GOLD));
+        String winners = label(t, t.winner().orElseThrow());
+        AcademyStore.state().addChampion(new Champion(AcademyStore.today(), t.name(), winners));
+        AcademyStore.changed();
+        Party.victory(server, winners, t.name(), t.team(t.winner().orElseThrow()));
         reward(t);
         server.getPlayerList().getPlayers().forEach(Arena::offerReturn);
     }
@@ -328,14 +346,44 @@ public final class Tournaments {
                 players.clear();
                 for (Dorm d : dorms) players.addAll(state.roster.members(d));
             }
-            for (UUID p : players) gifts.add(switch (r.kind()) {
-                case MONEY -> Gift.money(p, r.amount());
-                case CARD -> Gift.card(p, Long.parseLong(r.ref()), (int) r.amount());
-                case BOOSTER -> Gift.booster(p, r.ref(), (int) r.amount());
-                case POINTS -> throw new IllegalStateException();
-            });
+            for (UUID p : players) gifts.add(gift(r, p));
         }
         Gifts.send(server, gifts);
+    }
+
+    static Gift gift(Reward r, UUID player) {
+        return switch (r.kind()) {
+            case MONEY -> Gift.money(player, r.amount());
+            case CARD -> Gift.card(player, Long.parseLong(r.ref()), (int) r.amount());
+            case BOOSTER -> Gift.booster(player, r.ref(), (int) r.amount());
+            case POINTS -> throw new IllegalStateException();
+        };
+    }
+
+    /** Points de dortoir pour un match gagné en duel (jamais pour un forfait ou une décision d'admin). */
+    private static void winPoints(Tournament t, UUID entrant) {
+        if (t.winPoints() == 0) return;
+        var state = AcademyStore.state();
+        for (UUID p : t.team(entrant)) state.roster.dormOf(p).ifPresent(d -> {
+            state.points.add(d, p, t.winPoints());
+            tell(p, Component.translatable("ygoacademy.tournament.win_points", t.winPoints()).withStyle(ChatFormatting.GOLD));
+        });
+        AcademyStore.changed();
+    }
+
+    /** Au changement de mois, si les saisons sont activées. */
+    public static void season(YearMonth now) {
+        var state = AcademyStore.state();
+        state.endSeason(now).ifPresent(done -> {
+            List<Gift> gifts = new ArrayList<>();
+            for (Dorm d : done.winners()) {
+                for (Reward r : state.seasonRewards) for (UUID p : state.roster.members(d)) gifts.add(gift(r, p));
+                everyone(Component.translatable("ygoacademy.season.won", Component.translatable(d.translationKey())).withStyle(ChatFormatting.GOLD));
+            }
+            everyone(Component.translatable("ygoacademy.season.new"));
+            AcademyStore.changed();
+            Gifts.send(server, gifts);
+        });
     }
 
     private static void announce(Tournament t, Tournament.Match m, UUID player) {

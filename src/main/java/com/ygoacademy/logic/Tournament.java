@@ -52,6 +52,7 @@ public final class Tournament {
     private final Map<UUID, UUID> teams = new LinkedHashMap<>();            // 2v2 : premier joueur → partenaire
     private final Map<UUID, UUID> invites = new LinkedHashMap<>();          // qui → qui il invite ; non sauvegardé
     private boolean duo, randomTeams;
+    private int winPoints;                                                  // points de dortoir par duel gagné
     private LocalDateTime autoStart;                                        // tournoi programmé
     private final List<List<Match>> rounds = new ArrayList<>();             // vide = inscriptions ouvertes
 
@@ -66,6 +67,13 @@ public final class Tournament {
     public String name() { return name; }
     public LocalDateTime autoStart() { return autoStart; }
     public Tournament autoStart(LocalDateTime when) { autoStart = when; return this; }
+    public static final int MAX_WIN_POINTS = 100_000;
+    public int winPoints() { return winPoints; }
+    public Tournament winPoints(int points) {
+        if (points < 0 || points > MAX_WIN_POINTS) throw new IllegalArgumentException("win points");
+        winPoints = points;
+        return this;
+    }
     public boolean duo() { return duo; }
     public boolean randomTeams() { return randomTeams; }
     /** Choisi à la création. */
@@ -249,6 +257,7 @@ public final class Tournament {
         o.add("players", ids(players));
         o.add("out", ids(out));
         if (autoStart != null) o.addProperty("auto_start", autoStart.toString());
+        o.addProperty("win_points", winPoints);
         o.addProperty("duo", duo);
         o.addProperty("random_teams", randomTeams);
         JsonObject pairs = new JsonObject();
@@ -284,6 +293,7 @@ public final class Tournament {
         List<Reward> rewards = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("rewards")) rewards.add(Reward.fromJson(e.getAsJsonObject()));
         Tournament t = new Tournament(o.get("name").getAsString(), Rules.fromJson(o.getAsJsonObject("rules")), rewards);
+        if (o.has("win_points")) t.winPoints(o.get("win_points").getAsInt());
         if (o.has("duo") && o.get("duo").getAsBoolean()) t.duo(o.get("random_teams").getAsBoolean());
         return t;
     }

@@ -26,3 +26,6 @@ Les duels de tournoi, boosters et dons passent par l'API v2 de YGOCraft (`YgoApi
 Points donnés à un dortoir : une seule fois, sur la ligne « Dortoir », pas à chaque membre.
 
 2 contre 2 et tournois programmés (une fois / jour / semaine) : faits. Le propriétaire aime les « règles enregistrées » : à garder.
+
+Palmarès, rappels (10 et 1 min), titre et feux d'artifice, points par duel de tournoi gagné, saisons mensuelles (désactivées au
+départ) et prochains tournois visibles des joueurs : faits. Le titre et les feux d'artifice n'ont pas encore été vus en vrai.

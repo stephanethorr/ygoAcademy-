@@ -16,6 +16,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,10 +70,24 @@ public final class Holograms {
                 entity = new Floating(level);
                 entity.setPos(at.x(), at.y(), at.z());
             }
-            if (fresh || redraw) entity.setText(text(h.period()));
+            if (fresh || redraw) entity.setText(h.period() == null ? champions() : text(h.period()));
             if (fresh && entity.level().addFreshEntity(entity)) shown.put(h.id(), entity);
         }
     }
+
+    /** Les derniers vainqueurs de tournois. */
+    static MutableComponent champions() {
+        var list = AcademyStore.state().champions;
+        MutableComponent all = Component.empty().append(Component.translatable("ygoacademy.champions.title").withStyle(s -> s.withColor(0xFFC83D).withBold(true)));
+        if (list.isEmpty()) all.append("\n\n").append(Component.translatable("ygoacademy.champions.none"));
+        for (int i = list.size() - 1; i >= Math.max(0, list.size() - 10); i--) {
+            var c = list.get(i);
+            all.append("\n").append(Component.translatable("ygoacademy.champions.line", DATE.format(c.date()), c.winners(), c.tournament()));
+        }
+        return all;
+    }
+
+    static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yy");
 
     /** Classement complet en texte : hologrammes, et réponse à la console. */
     static MutableComponent text(Period period) {

@@ -126,6 +126,28 @@ class TournamentTest {
         assertNull(new Schedule(2, daily.draft(), Schedule.Repeat.ONCE, null, eight, 15, monday).following(monday));
     }
 
+    @Test void seasonEndsOncePerMonthAndOnlyWhenTurnedOn() {
+        var state = new AcademyState(java.time.LocalDate.of(2026, 12, 24));
+        state.points.add(Dorm.RED, id(1), 50);
+        var december = java.time.YearMonth.of(2026, 12);
+        assertTrue(state.endSeason(december.plusMonths(1)).isEmpty(), "désactivées : rien n'est remis à zéro");
+        state.season = december;
+        assertTrue(state.endSeason(december).isEmpty());
+        var done = state.endSeason(december.plusMonths(1)).orElseThrow();
+        assertEquals(List.of(Dorm.RED), done.winners());
+        assertEquals(0, state.points.total(Period.TOTAL, Dorm.RED));
+        assertEquals(50, state.points.total(Period.DAY, Dorm.RED));
+        assertTrue(state.endSeason(december.plusMonths(1)).isEmpty(), "une seule fois");
+        state.addChampion(new Champion(java.time.LocalDate.of(2026, 12, 24), "Coupe", "Jaden"));
+        state.addHologram(null, new Place("minecraft:overworld", 0, 0, 0, 0, 0));
+        var back = AcademyState.fromJson(state.toJson());
+        assertEquals(state.champions, back.champions);
+        assertEquals(state.seasons, back.seasons);
+        assertEquals(state.season, back.season);
+        assertNull(back.holograms.get(1).period());
+        assertEquals(30, new Tournament("P", free(1), List.of()).winPoints(30).winPoints());
+    }
+
     @Test void byesAreDrawnAtRandom() {
         Set<UUID> exempt = new HashSet<>();
         for (int s = 0; s < 60; s++) started(3, 1, s).rounds().getFirst().stream().filter(m -> m.b() == null).forEach(m -> exempt.add(m.a()));

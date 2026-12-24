@@ -204,12 +204,14 @@ final class TournamentCommands {
     /** @throws RuntimeException si le tournoi préparé à l'écran n'est pas valable */
     private static Tournament checked(JsonObject draft) {
         Tournament t = Tournament.fromDraft(draft);
-        var cards = YgoApi.get().cards();
-        for (Reward r : t.rewards()) {
-            if (r.kind() == Reward.Kind.CARD) cards.find(Long.parseLong(r.ref())).orElseThrow();
-            if (r.kind() == Reward.Kind.BOOSTER) Gifts.booster(r.ref()).orElseThrow();
-        }
+        t.rewards().forEach(TournamentCommands::checkRef);
         return t;
+    }
+
+    /** @throws RuntimeException si la carte ou le booster n'existe pas */
+    static void checkRef(Reward r) {
+        if (r.kind() == Reward.Kind.CARD) YgoApi.get().cards().find(Long.parseLong(r.ref())).orElseThrow();
+        if (r.kind() == Reward.Kind.BOOSTER) Gifts.booster(r.ref()).orElseThrow();
     }
 
     /** Nouveau tournoi programmé, ou remplacement de celui dont le numéro est donné. */

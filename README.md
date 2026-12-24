@@ -79,6 +79,12 @@ modifier ou supprimer. Heure du fuseau `fuseau_horaire` (`config/ygoacademy.json
 **Regarder** : `/academie tournoi regarder <joueur>` (ou le bouton **[Regarder]** du chat) affiche son duel de tournoi,
 de n'importe quelle distance, sans téléportation.
 
+**Champions** : `/academie palmares`, bouton *Palmarès* du classement et hologramme `/academie hologramme creer champions`.
+Rappels avec un son 10 min et 1 min avant un tournoi programmé ; grand titre et feux d'artifice pour les vainqueurs.
+**Points de dortoir** : réglables par tournoi (« Points par duel gagné »), seulement pour les duels de tournoi joués.
+**Saisons** (désactivées au départ) : `/academie saison activer` ; chaque fin de mois, le dortoir en tête reçoit la récompense
+de saison et le total repart à zéro. Les joueurs voient les tournois programmés et leurs prix dans l'onglet Tournoi.
+
 Banlist, au choix : celle du **serveur**, une **personnalisée** (cartes interdites, limitées à 1 ou à 2), ou **les deux**.
 
 Dans les champs de cartes, on peut taper un nom ou coller plusieurs numéros.
