@@ -29,6 +29,7 @@ public final class Roster {
     public boolean started() { return started; }
     public Optional<Dorm> dormOf(UUID player) { return Optional.ofNullable(dorms.get(player)); }
     public String name(UUID player) { return names.getOrDefault(player, player.toString().substring(0, 8)); }
+    public Collection<UUID> known() { return Collections.unmodifiableCollection(names.keySet()); }
     public Collection<String> knownNames() { return Collections.unmodifiableCollection(names.values()); }
 
     /** @return true si le pseudo était inconnu ou a changé */

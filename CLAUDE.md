@@ -49,5 +49,5 @@ Au début de chaque conversation, dans l'ordre : règle 1, puis `docs/REPRISE.md
 
 - `logic/` : `Roster` (équipes), `Points` (périodes, classements), `Gift`, `Rules` / `Tournament` / `Reward` / `Schedule` (tournois), `Champion` / `Season` (palmarès, saisons), `AcademyState` (tout ce qui est sauvegardé).
 - `AcademyStore` (sauvegarde), `Teams` (couleurs et noms), `Dorms`, `Gifts`, `Holograms`, `Tournaments`, `Party` (rappels, victoire), `Arena` (lieu du tournoi), `AcademyCommands`, `TournamentCommands`, `AcademyNet`.
-- `src/client` : `AcademyScreen`, `TournamentView` (onglet), `TournamentEditor` (création), `DeckPreview` (« Mes decks ») ; `BaseScreen` et `Ui` = style commun, à
+- `src/client` : `AcademyScreen`, `TournamentView` (onglet), `TournamentEditor` (création), `DeckScreen` (« Mes decks ») ; `BaseScreen` et `Ui` = style commun, à
   réutiliser pour tout nouvel écran.

@@ -32,6 +32,7 @@ public final class AcademyScreen extends BaseScreen {
     /** Cible choisie : pseudo, ou mot de commande d'un dortoir. */
     private String targetPlayer;
     private Dorm targetDorm;
+    private boolean targetAll;                                     // « Tout le monde » (onglet Donner)
     private String playerFilter = "", amount = "10";
     private final Map<String, String> cards = new LinkedHashMap<>(), boosters = new LinkedHashMap<>();
     private final TournamentView tournament = new TournamentView(this);
@@ -53,16 +54,7 @@ public final class AcademyScreen extends BaseScreen {
 
     JsonObject view() { return view; }
 
-    boolean shiftHeld() { return minecraft.hasShiftDown(); }
-
-    @Override
-    void receiveDecks(JsonObject json) { if (tournament.receiveDecks(json)) refresh(); }
-
-    @Override
-    public void tick() {
-        super.tick();
-        if (tab == Tab.TOURNAMENT && tournament.showingDecks() && minecraft.player.tickCount % 20 == 0) request("decks", "");
-    }
+    void openDecks() { minecraft.gui.setScreen(new DeckScreen(this)); }
 
     /** Modifie un tournoi programmé. */
     void openEditor(com.google.gson.JsonObject schedule) { minecraft.gui.setScreen(new TournamentEditor(this, schedule)); }
@@ -162,20 +154,25 @@ public final class AcademyScreen extends BaseScreen {
         box(x + PAD, top, leftW(), tr("ui.search_player"), playerFilter, 32, s -> { playerFilter = s; scroll = 0; refresh(); });
         int visible = (bottom() - listTop) / (BTN + 2);
         List<Object> targets = new ArrayList<>();
-        if (dorms && playerFilter.isBlank()) targets.addAll(List.of(Dorm.values()));
+        if (dorms && playerFilter.isBlank()) {
+            targets.add("all");
+            targets.addAll(List.of(Dorm.values()));
+        }
         for (JsonElement e : view.getAsJsonArray("players"))
             if (e.getAsJsonObject().get("name").getAsString().toLowerCase(Locale.ROOT).contains(playerFilter.toLowerCase(Locale.ROOT))) targets.add(e.getAsJsonObject());
         scroll = Math.clamp(scroll, 0, Math.max(0, targets.size() - visible));
         for (int i = 0; i < Math.min(visible, targets.size()); i++) {
             Object t = targets.get(scroll + i);
             int ry = listTop + i * (BTN + 2);
-            if (t instanceof Dorm d) {
-                button(x + PAD, ry, leftW(), tr("ui.whole_dorm", dormName(d)), Ui.color(d), d == targetDorm, true, () -> { targetDorm = d; targetPlayer = null; refresh(); });
+            if (t.equals("all")) {
+                button(x + PAD, ry, leftW(), tr("everyone"), Ui.GOLD, targetAll, true, () -> { targetAll = true; targetDorm = null; targetPlayer = null; refresh(); });
+            } else if (t instanceof Dorm d) {
+                button(x + PAD, ry, leftW(), tr("ui.whole_dorm", dormName(d)), Ui.color(d), d == targetDorm, true, () -> { targetDorm = d; targetPlayer = null; targetAll = false; refresh(); });
             } else {
                 JsonObject p = (JsonObject) t;
                 String name = p.get("name").getAsString();
                 int color = p.has("dorm") ? Ui.color(Dorm.valueOf(p.get("dorm").getAsString())) : 0xFF8890A8;
-                button(x + PAD, ry, leftW(), Component.literal(name), color, name.equals(targetPlayer), true, () -> { targetPlayer = name; targetDorm = null; refresh(); });
+                button(x + PAD, ry, leftW(), Component.literal(name), color, name.equals(targetPlayer), true, () -> { targetPlayer = name; targetDorm = null; targetAll = false; refresh(); });
             }
         }
     }
@@ -191,9 +188,10 @@ public final class AcademyScreen extends BaseScreen {
             }));
         row(rx, top, rw, kinds);
         box(rx, top + 34, 70, tr("ui.amount"), amount, 12, s -> { amount = s; refresh(); });
-        boolean ok = (targetPlayer != null || targetDorm != null) && amount.matches(kind == Kind.CARD || kind == Kind.BOOSTER ? "[1-9]\\d?" : "[1-9]\\d{0,11}");
+        boolean everyone = targetAll && admin();
+        boolean ok = (targetPlayer != null || targetDorm != null || everyone) && amount.matches(kind == Kind.CARD || kind == Kind.BOOSTER ? "[1-9]\\d?" : "[1-9]\\d{0,11}");
         int bx = rx + 74, by = top + 34, bw = (rw - 74 - 6) / 3;
-        String target = targetPlayer != null ? "joueur " + targetPlayer + " " : targetDorm != null ? "dortoir " + targetDorm.command() + " " : "";
+        String target = targetPlayer != null ? "joueur " + targetPlayer + " " : targetDorm != null ? "dortoir " + targetDorm.command() + " " : everyone ? "tous " : "";
         switch (kind) {
             case POINTS -> {
                 button(bx, by, bw, tr("ui.give"), 0xFF55DD77, false, ok, () -> command("points donner " + target + amount));
@@ -293,14 +291,14 @@ public final class AcademyScreen extends BaseScreen {
         else drawFooter(g, mine != null ? tr("ui.your_dorm", dormName(mine)) : tr(view.get("started").getAsBoolean() ? "dorm.error.no_team" : "ui.no_teams"),
                 mine != null ? Ui.color(mine) : Ui.DIM);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
-        if (tab == Tab.TOURNAMENT) tournament.drawOver(g, mouseX);
     }
 
     private void drawTarget(GuiGraphicsExtractor g, int ty, String none) {
         boolean dorm = targetDorm != null && tab == Tab.GIVE;
-        String text = targetPlayer == null && !dorm ? tr(none).getString()
-                : tr("ui.target", dorm ? tr("ui.whole_dorm", dormName(targetDorm)) : targetPlayer).getString();
-        g.text(font, Ui.cut(font, text, rightW()), rightX(), ty, targetPlayer == null && !dorm ? Ui.DIM : Ui.TEXT, false);
+        boolean all = targetAll && tab == Tab.GIVE, nobody = targetPlayer == null && !dorm && !all;
+        String text = nobody ? tr(none).getString()
+                : tr("ui.target", all ? tr("everyone") : dorm ? tr("ui.whole_dorm", dormName(targetDorm)) : targetPlayer).getString();
+        g.text(font, Ui.cut(font, text, rightW()), rightX(), ty, nobody ? Ui.DIM : Ui.TEXT, false);
     }
 
     private void drawHolograms(GuiGraphicsExtractor g) {

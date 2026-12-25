@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ygoacademy.AcademyNet;
 import com.ygoacademy.logic.Dorm;
+import com.ygocraft.mod.client.api.YgoClientApi;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -33,6 +34,13 @@ abstract class BaseScreen extends Screen {
     String confirming;
     private int ticks, messageTicks;
     private Component message;
+    /** Carte survolée cette image-ci (posée par le dessin ou par un bouton de carte) : sa fiche s'affiche par-dessus. */
+    long hoveredCard;
+    private long sheetCard;
+    private int sheetScroll, sheetMax;
+    private final Map<Ui.Btn, Long> cardButtons = new LinkedHashMap<>();
+    private static final int SHEET_STEP = 12, HINT = 11;
+    private int[] sheetArea;                                       // x, y, largeur, hauteur de la fiche affichée
     private String cardFilter = "", setFilter = "";
     /** Dernière réponse à la recherche de cartes, et toutes les extensions : référence → nom. */
     private Map<String, String> found = new LinkedHashMap<>(), sets;
@@ -87,8 +95,13 @@ abstract class BaseScreen extends Screen {
 
     @Override
     public final boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        wheel((scrollY != 0 ? scrollY : scrollX) > 0 ? -1 : 1, mouseX);      // Maj + molette arrive parfois en horizontal
-        refresh();
+        int step = (scrollY != 0 ? scrollY : scrollX) > 0 ? -1 : 1;          // Maj + molette arrive parfois en horizontal
+        boolean over = sheetArea != null && mouseX >= sheetArea[0] && mouseX < sheetArea[0] + sheetArea[2] && mouseY >= sheetArea[1] && mouseY < sheetArea[1] + sheetArea[3];
+        if (sheetMax > 0 && (over || minecraft.hasShiftDown())) sheetScroll = Math.clamp(sheetScroll + step * SHEET_STEP, 0, sheetMax);
+        else {
+            wheel(step, mouseX);
+            refresh();
+        }
         return true;
     }
 
@@ -102,6 +115,7 @@ abstract class BaseScreen extends Screen {
         String name = old == null ? null : boxes.get(old);
         int cursor = old == null ? 0 : old.getCursorPosition();
         boxes.clear();
+        cardButtons.clear();
         rebuildWidgets();
         boxes.forEach((box, id) -> {
             if (!id.equals(name)) return;
@@ -120,11 +134,12 @@ abstract class BaseScreen extends Screen {
 
     int bottom() { return y + h - 22; }                            // au-dessus de la ligne de message
 
-    void button(int bx, int by, int bw, Component label, int accent, boolean selected, boolean active, Runnable press) {
+    Ui.Btn button(int bx, int by, int bw, Component label, int accent, boolean selected, boolean active, Runnable press) {
         var b = new Ui.Btn(bx, by, bw, BTN, label, accent, selected, press);
         b.active = active;
         if (font.width(label) > bw - 6) b.setTooltip(Tooltip.create(label));
         addRenderableWidget(b);
+        return b;
     }
 
     /** Rangée de boutons sur toute la largeur, chacun selon la longueur de son texte. */
@@ -200,16 +215,45 @@ abstract class BaseScreen extends Screen {
             int limit = on && limits != null ? limits.get(e.getKey()) : -1;
             String mark = !on ? "" : limit < 0 ? "✔ " : limit == 0 ? "✕ " : limit + " max · ";
             int color = limit == 0 ? 0xFFFF5555 : limit == 1 ? 0xFFFF9A3D : limit == 2 ? 0xFFE8D040 : cards ? 0xFFB98A5A : 0xFF9A7BD8;
-            button(px, listTop + i * (BTN + 2), pw, Component.literal(mark + e.getValue()), color, on, true, () -> {
+            Ui.Btn line = button(px, listTop + i * (BTN + 2), pw, Component.literal(mark + e.getValue()), color, on, true, () -> {
                 if (limits != null && !on) limits.put(e.getKey(), 0);
                 if (limit == 0 || limit == 1) limits.put(e.getKey(), limit + 1);
                 else if (on) chosen.remove(e.getKey()); else chosen.put(e.getKey(), e.getValue());
                 refresh();
             });
+            if (cards) {
+                cardButtons.put(line, Long.parseLong(e.getKey()));
+                line.setTooltip(null);                               // la fiche donne déjà le nom : pas de bulle par-dessus
+            }
         }
     }
 
     // ------------------------------------------------------------------ dessin
+
+    /** La fiche de la carte survolée dans une liste, dans le cadre de l'académie, du côté opposé à la souris. */
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        cardButtons.forEach((button, id) -> { if (button.isHovered()) hoveredCard = id; });
+        long card = hoveredCard;
+        hoveredCard = 0;
+        if (card == 0) {
+            if (cardButtons.size() > 0) { sheetMax = 0; sheetArea = null; }
+            return;
+        }
+        int sw = w - w * 62 / 100 - PAD - 6, sx = mouseX > x + w / 2 ? x + PAD : x + w - PAD - sw;
+        Ui.panel(g, sx - 3, top, sw + 6, bottom() - top);             // sous les onglets, au-dessus du message
+        drawSheet(g, card, sx, top + 3, sw, bottom() - top - 6, "ui.deck_shift_hint");   // la souris est sur la liste
+    }
+
+    /** La fiche complète de YGOCraft (comme à la création de deck) dans ce rectangle ; son texte défile à la molette. */
+    void drawSheet(GuiGraphicsExtractor g, long card, int sx, int sy, int sw, int sh, String hint) {
+        if (card != sheetCard) { sheetCard = card; sheetScroll = 0; }
+        sheetArea = new int[]{sx, sy, sw, sh};
+        sheetMax = YgoClientApi.drawCardDetail(g, card, sx, sy, sw, sh - HINT, sheetScroll);
+        sheetScroll = Math.clamp(sheetScroll, 0, sheetMax);
+        if (sheetMax > 0) g.centeredText(font, Ui.cut(font, tr(hint).getString(), sw), sx + sw / 2, sy + sh - HINT + 2, Ui.GOLD);
+    }
 
     void drawFrame(GuiGraphicsExtractor g, Component title) {
         Ui.panel(g, x, y, w, h);

@@ -137,7 +137,7 @@ final class TournamentCommands {
                         return tr("tournament.pardoned", target.name());
                     }
                     if (!t.players().contains(target.player())) throw error("tournament.error.not_registered");
-                    var m = t.lastMatch(target.player()).filter(x -> x.a() != null && x.b() != null).orElseThrow(() -> error("tournament.error.no_match", target.name()));
+                    var m = t.correctable(target.player()).filter(x -> x.a() != null && x.b() != null).orElseThrow(() -> error("tournament.error.no_match", target.name()));
                     Tournaments.change(() -> t.setWinner(m, target.player()));
                     return tr("tournament.winner_set", target.name());
                 }))))

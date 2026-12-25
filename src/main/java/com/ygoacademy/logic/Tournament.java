@@ -28,6 +28,7 @@ public final class Tournament {
     public static final class Match {
         private UUID a, b, winner, starts;
         private int winsA, winsB, draws;
+        private boolean forfeited;                                 // gagné sans jouer, par abandon ou forfait
 
         public UUID a() { return a; }
         public UUID b() { return b; }
@@ -41,7 +42,7 @@ public final class Tournament {
         /** Les deux joueurs sont connus et le match n'est pas fini. */
         public boolean playable() { return a != null && b != null && winner == null; }
 
-        private void clear() { winner = starts = null; winsA = winsB = draws = 0; }
+        private void clear() { winner = starts = null; winsA = winsB = draws = 0; forfeited = false; }
     }
 
     private final String name;
@@ -85,7 +86,10 @@ public final class Tournament {
     public List<List<Match>> rounds() { return Collections.unmodifiableList(rounds); }
     public boolean started() { return !rounds.isEmpty(); }
     public Optional<UUID> winner() { return started() ? Optional.ofNullable(rounds.getLast().getFirst().winner) : Optional.empty(); }
-    public boolean finished() { return winner().isPresent(); }
+    public boolean finished() { return winner().isPresent() && (third() == null || third().winner != null); }
+
+    /** La petite finale (3e place), rangée après la finale au dernier tour ; {@code null} s'il n'y en a pas. */
+    private Match third() { return started() && rounds.getLast().size() > 1 ? rounds.getLast().get(1) : null; }
 
     /** Matchs dont les deux joueurs sont connus et qui ne sont pas finis. */
     public List<Match> playable() { return rounds.stream().flatMap(List::stream).filter(Match::playable).toList(); }
@@ -93,8 +97,22 @@ public final class Tournament {
     /** Joueurs à récompenser pour cette place ({@link Reward#place}), une fois le tournoi fini. */
     public Set<UUID> placed(int place) {
         if (place == 0) return players();
-        Match last = rounds.getLast().getFirst();
-        return new LinkedHashSet<>(team(place == 1 ? last.winner : last.opponent(last.winner)));
+        Match last = rounds.getLast().getFirst(), third = third();
+        List<UUID> entrants = new ArrayList<>();
+        if (place == 1) entrants.add(last.winner);
+        else if (place == 2) entrants.add(last.opponent(last.winner));
+        else if (third != null && (place == 3 || place == 4)) entrants.add(place == 3 ? third.winner : third.opponent(third.winner));
+        else if (place == 3) entrants.addAll(losers(1));                // 3 inscrits : un seul perdant en demi-finale
+        else if (place != 4) entrants.addAll(losers(place == 5 ? 2 : place == 9 ? 3 : 4));
+        Set<UUID> out = new LinkedHashSet<>();
+        entrants.forEach(e -> out.addAll(team(e)));
+        return out;
+    }
+
+    /** Les éliminés {@code back} tours avant la finale (les exemptés n'ont battu personne). */
+    private List<UUID> losers(int back) {
+        int r = rounds.size() - 1 - back;
+        return r < 0 ? List.of() : rounds.get(r).stream().filter(m -> m.b != null && m.winner != null).map(m -> m.opponent(m.winner)).toList();
     }
 
     /** @return false si les inscriptions sont fermées ou si rien ne change */
@@ -178,6 +196,9 @@ public final class Tournament {
             for (int i = 0; i < n; i++) round.add(new Match());
             rounds.add(round);
         }
+        // petite finale : seulement si elle rapporte quelque chose, et s'il y a deux demi-finales à deux
+        int entrants = duo ? teams.size() : players.size();
+        if (entrants >= 4 && rewards.stream().anyMatch(r -> r.place() == 3 || r.place() == 4)) rounds.getLast().add(new Match());
         for (int i = 0; i < first.size(); i++) if (first.get(i).b == null) win(0, i, first.get(i).a);
         return alone;
     }
@@ -209,10 +230,22 @@ public final class Tournament {
         if (wins > rules.bestOf() / 2) setWinner(m, winner);
     }
 
+    /**
+     * Le match qu'une décision d'admin « ce joueur gagne » concerne : son dernier, sauf s'il n'est en petite finale que parce
+     * qu'il a abandonné sa demi-finale — c'est alors la demi-finale qu'on corrige.
+     */
+    public Optional<Match> correctable(UUID player) {
+        Optional<Match> last = lastMatch(player);
+        if (third() == null || last.orElse(null) != third()) return last;
+        UUID p = entrant(player);
+        return rounds.get(rounds.size() - 2).stream().filter(m -> m.has(p) && m.forfeited).findFirst().or(() -> last);
+    }
+
     /** Donne (ou corrige) le vainqueur d'un match ; les matchs suivants qui en dépendaient sont remis à jouer. */
     public void setWinner(Match m, UUID player) {
         UUID winner = entrant(player);
         out.remove(winner);                                           // correction d'un forfait
+        m.forfeited = false;
         for (int r = 0; r < rounds.size(); r++) {
             int i = rounds.get(r).indexOf(m);
             if (i >= 0) win(r, i, winner);
@@ -223,11 +256,14 @@ public final class Tournament {
     public void forfeit(UUID player) {
         UUID p = entrant(player);
         out.add(p);
-        lastMatch(p).filter(Match::playable).ifPresent(m -> setWinner(m, m.opponent(p)));
+        lastMatch(p).filter(Match::playable).ifPresent(m -> {
+            setWinner(m, m.opponent(p));
+            m.forfeited = true;
+        });
     }
 
     /** Annule le forfait d'un joueur qui attend encore son adversaire. */
-    public boolean pardon(UUID p) { return lastMatch(p).filter(m -> m.winner == null).isPresent() && out.remove(entrant(p)); }
+    public boolean pardon(UUID p) { return correctable(p).filter(m -> m.winner == null).isPresent() && out.remove(entrant(p)); }
 
     private void win(int r, int i, UUID winner) {
         Match m = rounds.get(r).get(i);
@@ -236,11 +272,20 @@ public final class Tournament {
         for (; r + 1 < rounds.size(); r++, i /= 2) {
             Match next = rounds.get(r + 1).get(i / 2);
             UUID arriving = rounds.get(r).get(i).winner;
+            Match third = third();
+            if (third != null && r == rounds.size() - 2) {              // le perdant de la demi-finale
+                UUID loser = arriving == null ? null : rounds.get(r).get(i).opponent(arriving);
+                if (i % 2 == 0) third.a = loser; else third.b = loser;
+                third.clear();
+                if (third.playable() && (out.contains(third.a) || out.contains(third.b)))
+                    win(r + 1, 1, out.contains(third.a) ? third.b : third.a);
+            }
             if (i % 2 == 0) next.a = arriving; else next.b = arriving;
             boolean decided = next.winner != null;
             next.clear();
             if (next.playable() && (out.contains(next.a) || out.contains(next.b))) {
                 win(r + 1, i / 2, out.contains(next.a) ? next.b : next.a);
+                next.forfeited = true;
                 return;
             }
             if (!decided) return;                                     // plus loin, rien ne dépendait de ce match
@@ -274,6 +319,7 @@ public final class Tournament {
                 e.addProperty("wins_a", m.winsA);
                 e.addProperty("wins_b", m.winsB);
                 e.addProperty("draws", m.draws);
+                e.addProperty("forfeited", m.forfeited);
                 ro.add(e);
             }
             all.add(ro);
@@ -316,6 +362,7 @@ public final class Tournament {
                 m.winsA = j.get("wins_a").getAsInt();
                 m.winsB = j.get("wins_b").getAsInt();
                 m.draws = j.get("draws").getAsInt();
+                m.forfeited = j.has("forfeited") && j.get("forfeited").getAsBoolean();
                 ro.add(m);
             }
             t.rounds.add(ro);

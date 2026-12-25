@@ -223,6 +223,74 @@ class TournamentTest {
         assertTrue(u.out().isEmpty(), "l'admin annule un forfait");
     }
 
+    private Tournament withPlaces(int players, int... places) {
+        Tournament t = new Tournament("Places", free(1), java.util.Arrays.stream(places).mapToObj(p -> new Reward(p, false, Reward.Kind.MONEY, 1, "")).toList());
+        for (int i = 1; i <= players; i++) t.register(id(i));
+        t.start(rng);
+        return t;
+    }
+
+    @Test void thirdPlaceMatchAndSharedPlaces() {
+        Tournament t = withPlaces(9, 3, 4, 5, 9);
+        var finale = t.rounds().getLast().getFirst();
+        var third = t.rounds().getLast().get(1);
+        while (finale.winner() == null) t.report(t.playable().getFirst(), t.playable().getFirst().a(), rng);
+        assertFalse(t.finished(), "la petite finale reste à jouer");
+        assertTrue(third.playable() && t.active(third.a()) && t.active(third.b()));
+        t = Tournament.fromJson(t.toJson());
+        var again = t.rounds().getLast().get(1);
+        t.report(again, again.b(), rng);
+        assertTrue(t.finished());
+        assertEquals(Set.of(third.b()), t.placed(3));
+        assertEquals(Set.of(third.a()), t.placed(4));
+        assertEquals(4, t.placed(5).size());
+        assertEquals(1, t.placed(9).size(), "un seul match réel au premier tour");
+        assertEquals(Set.of(), t.placed(17));
+    }
+
+    @Test void thirdPlaceFollowsCorrectionsAndForfeits() {
+        Tournament t = withPlaces(4, 3);
+        var semi = t.rounds().getFirst().get(0);
+        var other = t.rounds().getFirst().get(1);
+        var third = t.rounds().getLast().get(1);
+        t.report(semi, semi.a(), rng);
+        t.report(other, other.a(), rng);
+        t.report(third, third.a(), rng);
+        t.setWinner(semi, semi.b());
+        assertTrue(third.playable() && third.has(semi.a()), "à rejouer avec le nouveau perdant");
+        t.forfeit(semi.a());
+        assertEquals(other.b(), third.winner(), "forfait : la 3e place revient à l'autre");
+        Tournament three = withPlaces(3, 3, 4);
+        assertEquals(1, three.rounds().getLast().size(), "pas de petite finale à trois");
+        while (!three.finished()) three.report(three.playable().getFirst(), three.playable().getFirst().a(), rng);
+        assertEquals(1, three.placed(3).size());
+        assertEquals(1, withPlaces(4, 1).rounds().getLast().size(), "pas de petite finale sans prix de 3e ou 4e");
+    }
+
+    @Test void adminUndoesAForfeitedSemiFinal() {
+        for (boolean otherFirst : new boolean[]{false, true}) {             // la petite finale attend, ou se décide d'office
+            Tournament t = withPlaces(4, 3);
+            var semi = t.rounds().getFirst().get(0);
+            var other = t.rounds().getFirst().get(1);
+            UUID quitter = semi.a();
+            if (otherFirst) t.report(other, other.a(), rng);
+            t.forfeit(quitter);
+            t = Tournament.fromJson(t.toJson());                           // le forfait survit à un redémarrage
+            semi = t.rounds().getFirst().get(0);
+            assertFalse(t.pardon(quitter), "le pardon seul ne rendrait pas la demi-finale");
+            assertEquals(semi, t.correctable(quitter).orElseThrow());
+            t.setWinner(semi, quitter);
+            assertEquals(quitter, semi.winner());
+        }
+        Tournament t = withPlaces(4, 3);
+        var semi = t.rounds().getFirst().get(0);
+        var other = t.rounds().getFirst().get(1);
+        t.report(semi, semi.b(), rng);
+        t.report(other, other.a(), rng);
+        t.forfeit(semi.a());
+        assertEquals(t.rounds().getLast().get(1), t.correctable(semi.a()).orElseThrow(), "abandon en petite finale : c'est elle qu'on corrige");
+    }
+
     @Test void readsSavesOfTheFirstVersion() {
         AcademyState s = new AcademyState(java.time.LocalDate.of(2026, 12, 23));
         s.gifts.add(Gift.card(id(1), 46986414, 2));

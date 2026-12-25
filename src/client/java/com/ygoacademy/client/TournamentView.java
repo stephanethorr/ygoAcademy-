@@ -27,20 +27,12 @@ final class TournamentView {
     private final AcademyScreen s;
     private Boolean tree;                                          // null = l'arbre dès que le tournoi est lancé
     private String selected;
-    private final DeckPreview decks;
-    private boolean preview;                                       // « Mes decks » affiché
     private boolean planning;                                      // liste des tournois programmés
     private int col() { return data().get("duo").getAsBoolean() ? 150 : 104; }
     private int textScroll, playerScroll;
     private double panX, panY;
 
-    TournamentView(AcademyScreen screen) { s = screen; decks = new DeckPreview(screen); }
-
-    boolean showingDecks() { return preview && data() != null; }
-
-    void drawOver(GuiGraphicsExtractor g, int mouseX) { if (showingDecks() && !planning) decks.drawDetail(g, mouseX, s.width, s.height); }
-
-    boolean receiveDecks(JsonObject json) { return decks.receive(json); }
+    TournamentView(AcademyScreen screen) { s = screen; }
 
     private JsonObject data() { return s.view().getAsJsonObject("tournament"); }
     private boolean admin() { return s.view().get("admin").getAsBoolean(); }
@@ -57,11 +49,6 @@ final class TournamentView {
         boolean over = t == null || t.has("winner");
         if (planning) {
             initSchedules();
-            return;
-        }
-        if (showingDecks()) {
-            s.row(left(), s.top, width(), List.of(new BaseScreen.Choice(tr("ui.back"), Ui.GOLD, false, () -> { preview = false; s.refresh(); })));
-            decks.init(left(), contentTop(), width());
             return;
         }
         if (t != null) {
@@ -90,7 +77,7 @@ final class TournamentView {
         if (admin() && arena && !over) s.button(left() + width() - 62, s.y + 4, 62, tr("ui.gather"), 0xFF7FB8FF, false, true, () -> s.command("tournoi rassembler"));
         if (!row.isEmpty()) s.row(left(), s.top, width(), row);
         if (!over && !showTree()) s.button(playersX(), s.bottom() - BTN, left() + width() - playersX(), tr("ui.my_decks"), 0xFF7FB8FF, false, true,
-                () -> { preview = true; s.request("decks", ""); s.refresh(); });
+                s::openDecks);
     }
 
     private static final int ROW = 38;
@@ -132,19 +119,18 @@ final class TournamentView {
     }
 
     /** L'admin peut choisir un joueur dans l'arbre. */
-    boolean picking() { return data() != null && !preview && admin() && showTree() && !data().has("winner"); }
+    boolean picking() { return data() != null && admin() && showTree() && !data().has("winner"); }
 
     void wheel(int step, double mouseX) {
         if (planning) { textScroll += step; s.refresh(); return; }
         if (data() == null) return;
-        if (preview) { decks.wheel(step, mouseX, s.shiftHeld()); return; }
         if (showTree()) panY += step * 20;
         else if (mouseX > playersX()) playerScroll += step;
         else textScroll += step * 2;
     }
 
     boolean drag(double dx, double dy) {
-        if (data() == null || preview || !showTree()) return false;
+        if (data() == null || !showTree()) return false;
         panX -= dx;
         panY -= dy;
         return true;
@@ -152,13 +138,13 @@ final class TournamentView {
 
     /** L'admin choisit un joueur dans l'arbre ; un inscrit sans équipe en invite un autre dans la liste. */
     boolean click(double mx, double my) {
-        if (planning || preview || data() == null || my < contentTop() || my >= s.bottom()) return false;
+        if (planning || data() == null || my < contentTop() || my >= s.bottom()) return false;
         if (!showTree()) return invite(mx, my);
         if (!admin()) return false;
         JsonArray rounds = data().getAsJsonArray("rounds");
         for (int r = 0; r < rounds.size(); r++)
             for (int i = 0; i < rounds.get(r).getAsJsonArray().size(); i++) {
-                double inX = mx - matchX(r), inY = my - matchY(r, i);
+                double inX = mx - matchX(r), inY = my - boxY(rounds, r, i);
                 if (inX < 0 || inX >= col() || inY < 0 || inY >= BOX) continue;
                 JsonElement p = rounds.get(r).getAsJsonArray().get(i).getAsJsonObject().get(inY < 13 ? "a" : "b");
                 selected = p == null ? null : p.getAsJsonObject().get("name").getAsString();
@@ -198,8 +184,7 @@ final class TournamentView {
         int sw = font.width(status);
         g.text(font, status, left() + width() - sw, s.top + BTN + 6, t.has("winner") ? Ui.GOLD : Ui.DIM, false);
         g.text(font, Ui.cut(font, t.get("name").getAsString(), width() - sw - 8), left(), s.top + BTN + 6, Ui.GOLD, false);
-        if (preview) decks.draw(g, font, mouseX, mouseY);
-        else if (showTree()) drawTree(g, font, t.getAsJsonArray("rounds"));
+        if (showTree()) drawTree(g, font, t.getAsJsonArray("rounds"));
         else drawInfos(g, font, t);
     }
 
@@ -298,17 +283,24 @@ final class TournamentView {
     private int matchX(int round) { return left() + 4 + round * (col() + GAP) - (int) panX; }
     private int matchY(int round, int i) { return contentTop() + 4 + (int) ((i + 0.5) * (PITCH << round)) - PITCH / 2 - (int) panY; }
 
+    /** La petite finale (2e match du dernier tour) se place sous la finale. */
+    private static boolean isThird(JsonArray rounds, int r, int i) { return i == 1 && r == rounds.size() - 1; }
+    private int boxY(JsonArray rounds, int r, int i) { return isThird(rounds, r, i) ? matchY(r, 0) + BOX + 14 : matchY(r, i); }
+
     private void drawTree(GuiGraphicsExtractor g, Font font, JsonArray rounds) {
         int ct = contentTop(), first = rounds.get(0).getAsJsonArray().size();
         panX = Math.clamp(panX, 0, Math.max(0, rounds.size() * (col() + GAP) - GAP + 8 - width()));
-        panY = Math.clamp(panY, 0, Math.max(0, first * PITCH + 4 - (s.bottom() - ct)));
+        int last = rounds.size() - 1;
+        int tall = rounds.get(last).getAsJsonArray().size() > 1 ? Math.max(first * PITCH, first * PITCH / 2 + BOX * 3 / 2 + 18) : first * PITCH;
+        panY = Math.clamp(panY, 0, Math.max(0, tall + 4 - (s.bottom() - ct)));
         Ui.slot(g, left(), ct, width(), s.bottom() - ct);
         g.enableScissor(left() + 1, ct + 1, left() + width() - 1, s.bottom() - 1);
         for (int r = 0; r < rounds.size(); r++) {
             JsonArray round = rounds.get(r).getAsJsonArray();
             for (int i = 0; i < round.size(); i++) {
-                int mx = matchX(r), my = matchY(r, i), mid = my + BOX / 2;
-                if (r > 0) {
+                int mx = matchX(r), my = boxY(rounds, r, i), mid = my + BOX / 2;
+                if (isThird(rounds, r, i)) g.text(font, tr("ui.third_place"), mx, my - 10, Ui.GOLD, false);
+                else if (r > 0) {
                     int from = matchY(r - 1, 2 * i) + BOX / 2, to = matchY(r - 1, 2 * i + 1) + BOX / 2, jx = mx - GAP / 2;
                     g.fill(mx - GAP, from, jx, from + 1, Ui.GOLD_DARK);
                     g.fill(mx - GAP, to, jx, to + 1, Ui.GOLD_DARK);

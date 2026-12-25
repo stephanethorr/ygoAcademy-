@@ -418,16 +418,19 @@ final class TournamentSteps {
         press(ctx, "✕ Dragons");
         ctx.waitTicks(30);
         shots(ctx, "deck_refuse");
-        ctx.runOnClient(mc -> mc.gui.screen().mouseScrolled(mc.gui.screen().width / 2 + 40, mc.gui.screen().height / 2, 0, -1));
-        for (int i = 0; i < 12; i++) ctx.runOnClient(mc -> mc.gui.screen().mouseScrolled(mc.gui.screen().width / 2 + 40, mc.gui.screen().height / 2, 0, -1));
-        ctx.waitTicks(10);
-        shots(ctx, "deck_bas");
-        ctx.getInput().resizeWindow(1280, 720);
-        ctx.waitTicks(5);
-        // première carte de la première rangée visible
-        ctx.getInput().setCursorPos(420, 290);
-        ctx.waitTicks(40);
-        ctx.takeScreenshot("tournoi_deck_fiche");
+        // première carte du deck : sa fiche s'affiche dans la colonne de droite
+        for (int width : new int[]{960, 1280}) {
+            ctx.getInput().resizeWindow(width, 720);
+            ctx.waitTicks(5);
+            int[] card = ctx.computeOnClient(mc -> {
+                var screen = mc.gui.screen();
+                int scale = (int) mc.getWindow().getGuiScale(), w = Math.min(screen.width - 12, 540), h = Math.min(screen.height - 12, 320);
+                return new int[]{((screen.width - w) / 2 + 8 + (w < 400 ? 84 : 104) + 17) * scale, ((screen.height - h) / 2 + 24 + 112) * scale};
+            });
+            ctx.getInput().setCursorPos(card[0], card[1]);
+            ctx.waitTicks(40);
+            ctx.takeScreenshot("tournoi_" + width + "_deck_fiche");
+        }
         ctx.getInput().setCursorPos(0, 0);
         press(ctx, "Retour");
     }
@@ -476,8 +479,20 @@ final class TournamentSteps {
         ctx.runOnClient(mc -> type(mc.gui.screen(), "Quantité", "2"));
         ctx.runOnClient(mc -> type(mc.gui.screen(), "Nom ou numéros de cartes…", other + " 89631139"));
         ctx.waitTicks(10);
+        // survol d'une carte de la liste : sa fiche s'ouvre à droite
+        ctx.getInput().resizeWindow(1280, 720);
+        ctx.waitTicks(5);
+        int[] at = ctx.computeOnClient(mc -> mc.gui.screen().children().stream()
+                .filter(c -> c instanceof net.minecraft.client.gui.components.AbstractButton b && b.getMessage().getString().contains("Blue-Eyes"))
+                .map(c -> (net.minecraft.client.gui.components.AbstractButton) c).map(b -> new int[]{
+                        (int) ((b.getX() + 20) * mc.getWindow().getGuiScale()), (int) ((b.getY() + 8) * mc.getWindow().getGuiScale())}).findFirst().orElseThrow());
+        ctx.getInput().setCursorPos(at[0], at[1]);
+        ctx.waitTicks(40);
+        ctx.takeScreenshot("tournoi_recompense_fiche");
+        ctx.getInput().setCursorPos(0, 0);
         press(ctx, "Tout (2)");
         press(ctx, "Ajouter");
+        press(ctx, "3e");
         press(ctx, "2e");
         press(ctx, "Boosters");
         ctx.waitTicks(10);
@@ -485,6 +500,9 @@ final class TournamentSteps {
         ctx.runOnClient(mc -> mc.gui.screen().children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.AbstractButton b
                 && b.getMessage().getString().contains("Legend")).map(c -> (net.minecraft.client.gui.components.AbstractButton) c).findFirst().orElseThrow().onPress(null));
         shots(ctx, "recompenses");
+        press(ctx, "Ajouter");
+        press(ctx, "3e");
+        press(ctx, "Argent");
         press(ctx, "Ajouter");
         page(ctx, TournamentEditor.Page.GENERAL);
         press(ctx, "Enregistrer ces règles");
@@ -521,7 +539,7 @@ final class TournamentSteps {
 
     private static void registration(MinecraftServer s) {
         Tournament t = current();
-        check(t.rewards().size() == 5 && t.rules().lp() == 8000 && t.rules().cards().equals(java.util.Map.of(other, 0, 89631139L, 1, fusion, 0)) && t.rules().banlist() == com.ygoacademy.logic.Rules.Banlist.BOTH, "tournoi reçu comme préparé : " + t.toJson());
+        check(t.rewards().size() == 6 && t.rules().lp() == 8000 && t.rules().cards().equals(java.util.Map.of(other, 0, 89631139L, 1, fusion, 0)) && t.rules().banlist() == com.ygoacademy.logic.Rules.Banlist.BOTH, "tournoi reçu comme préparé : " + t.toJson());
         check(AcademyStore.state().presets.containsKey("Coupe GX"), "règles enregistrées");
         deck(player(s).getUUID(), main(40), List.of(fusion));
         check(!AcademyClientTest.run(s, false, "tournoi inscription"), "deck avec Fusion refusé");

@@ -5,15 +5,19 @@ import com.google.gson.JsonObject;
 /**
  * Récompense prévue à la création du tournoi.
  *
- * @param place 1 = vainqueur, 2 = finaliste, 0 = tous les participants
+ * @param place 1 = vainqueur, 2 = finaliste, 3 et 4 = petite finale, 5 / 9 / 17 = éliminés en quarts (5e-8e), huitièmes (9e-16e)
+ *              ou seizièmes (17e-32e), 0 = tous les participants
  * @param dorm  false = au joueur ; true = à tout son dortoir (points : une fois au dortoir ; le reste : à chaque membre)
  * @param ref   numéro de carte ou booster, vide pour l'argent et les points
  */
 public record Reward(int place, boolean dorm, Kind kind, long amount, String ref) {
     public enum Kind { MONEY, POINTS, CARD, BOOSTER }
 
+    /** Dans l'ordre affiché. */
+    public static final java.util.List<Integer> PLACES = java.util.List.of(1, 2, 3, 4, 5, 9, 17, 0);
+
     public Reward {
-        if (place < 0 || place > 2) throw new IllegalArgumentException("place " + place);
+        if (!PLACES.contains(place)) throw new IllegalArgumentException("place " + place);
         long max = kind == Kind.CARD || kind == Kind.BOOSTER ? 99 : Points.MAX;
         if (amount < 1 || amount > max) throw new IllegalArgumentException("amount " + amount);
         if (kind == Kind.CARD) Long.parseLong(ref);

@@ -57,7 +57,7 @@ public final class AcademyClientTest implements FabricClientGameTest {
             ctx.waitTicks(60);
             world.getServer().runOnServer(s -> {
                 check(count(s) == 2, "hologrammes sans doublon après redémarrage : " + count(s));
-                check(AcademyStore.state().gifts.stream().filter(g -> g.player().equals(ABSENT)).count() == 3, "dons d'un absent gardés");
+                check(AcademyStore.state().gifts.stream().filter(g -> g.player().equals(ABSENT)).count() == 6, "dons d'un absent gardés, « tous » compris");
                 check(AcademyStore.state().tournament.finished() && AcademyStore.state().presets.containsKey("Coupe GX"), "tournoi gardé");
                 check(AcademyStore.state().dormPlaces.size() == 3, "arrivées gardées");
             });
@@ -135,6 +135,11 @@ public final class AcademyClientTest implements FabricClientGameTest {
             var texts = dispatcher.getCompletionSuggestions(dispatcher.parse("academie " + c[0], source)).join().getList().stream().map(suggestion -> suggestion.getText()).toList();
             check(texts.contains(c[1]), "auto-complétion de « " + c[0] + " » : " + texts);
         }
+        long before = profile.wallet(), red = AcademyStore.state().points.total(Period.TOTAL, Dorm.RED);
+        check(run(s, true, "argent donner tous 7") && profile.wallet() == before + 7, "argent à tout le monde");
+        check(run(s, true, "points donner tous 3") && AcademyStore.state().points.total(Period.TOTAL, Dorm.RED) > red, "points à tout le monde");
+        check(run(s, true, "points retirer tous 3") && AcademyStore.state().points.total(Period.TOTAL, Dorm.RED) == red, "points repris");
+        check(run(s, true, "argent retirer tous 7") && run(s, true, "carte donner tous 1 " + card.id()), "dons à tout le monde");
         for (String c : new String[]{"hologramme lister", "team liste", "team liste slifer", "recharger", "points reinitialiser jour"}) check(run(s, true, c), c);
     }
 

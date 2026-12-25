@@ -43,9 +43,10 @@ public final class AcademyCommands {
 
     interface Action { Component run(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException; }
 
-    /** Cible d'un don ou de points : un joueur connu (connecté ou non), ou un dortoir entier. */
+    /** Cible d'un don ou de points : un joueur connu (connecté ou non), un dortoir entier, ou tous les joueurs connus (ni l'un ni l'autre). */
     record Target(UUID player, Dorm dorm, Component name) {
-        List<UUID> players() { return player != null ? List.of(player) : state().roster.members(dorm); }
+        List<UUID> players() { return player != null ? List.of(player) : dorm != null ? state().roster.members(dorm) : List.copyOf(state().roster.known()); }
+        boolean everyone() { return player == null && dorm == null; }
     }
     private interface TargetReader { Target read(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException; }
 
@@ -64,8 +65,8 @@ public final class AcademyCommands {
                 .then(team())
                 .then(points())
                 .then(admin("argent").then(money("donner", 1)).then(money("retirer", -1)))
-                .then(admin("carte").then(literal("donner").then(cardTarget("joueur")).then(cardTarget("dortoir"))))
-                .then(admin("booster").then(literal("donner").then(boosterTarget("joueur")).then(boosterTarget("dortoir"))))
+                .then(admin("carte").then(literal("donner").then(cardTarget("joueur")).then(cardTarget("dortoir")).then(cardTarget("tous"))))
+                .then(admin("booster").then(literal("donner").then(boosterTarget("joueur")).then(boosterTarget("dortoir")).then(boosterTarget("tous"))))
                 .then(TournamentCommands.root())
                 .then(hologram())
                 .then(literal("palmares").executes(ctx -> run(ctx, c -> Holograms.champions())))
@@ -174,7 +175,8 @@ public final class AcademyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> money(String word, int sign) {
         return literal(word)
                 .then(literal("joueur").then(player().then(moneyAmount(sign, AcademyCommands::readPlayer))))
-                .then(literal("dortoir").then(dormWord().then(moneyAmount(sign, AcademyCommands::readDorm))));
+                .then(literal("dortoir").then(dormWord().then(moneyAmount(sign, AcademyCommands::readDorm))))
+                .then(literal("tous").then(moneyAmount(sign, AcademyCommands::readAll)));
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, Long> moneyAmount(int sign, TargetReader reader) {
@@ -187,9 +189,8 @@ public final class AcademyCommands {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> cardTarget(String word) {
-        boolean one = word.equals("joueur");
-        TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
-        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99)).suggests(examples("1", "2", "3", "5", "10"))
+        TargetReader reader = reader(word);
+        var chosen = argument("nombre", IntegerArgumentType.integer(1, 99)).suggests(examples("1", "2", "3", "5", "10"))
                 .then(argument("carte", StringArgumentType.greedyString())
                         .suggests((ctx, b) -> { AcademyNet.searchCards(b.getRemaining()).limit(30).forEach(c -> b.suggest(c.name())); return b.buildFuture(); })
                         .executes(ctx -> run(ctx, c -> {
@@ -199,13 +200,13 @@ public final class AcademyCommands {
                             if (card.isEmpty()) throw error("error.unknown_card");
                             Gifts.send(c.getSource().getServer(), t.players().stream().map(u -> Gift.card(u, card.getFirst().art(), count)).toList());
                             return sent("gift.card_sent", count + " × " + card.getFirst().name(), t);
-                        })))));
+                        })));
+        return withTarget(word, chosen);
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> boosterTarget(String word) {
-        boolean one = word.equals("joueur");
-        TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
-        return literal(word).then((one ? player() : dormWord()).then(argument("nombre", IntegerArgumentType.integer(1, 99)).suggests(examples("1", "2", "3", "5", "10"))
+        TargetReader reader = reader(word);
+        var chosen = argument("nombre", IntegerArgumentType.integer(1, 99)).suggests(examples("1", "2", "3", "5", "10"))
                 .then(argument("extension", StringArgumentType.greedyString())
                         .suggests((ctx, b) -> {
                             String typed = b.getRemainingLowerCase();
@@ -220,7 +221,17 @@ public final class AcademyCommands {
                             if (booster == null) throw error("error.unknown_set");
                             Gifts.send(c.getSource().getServer(), t.players().stream().map(u -> Gift.booster(u, booster.id(), count)).toList());
                             return sent("gift.booster_sent", count + " × " + booster.name(), t);
-                        })))));
+                        })));
+        return withTarget(word, chosen);
+    }
+
+    private static TargetReader reader(String word) {
+        return word.equals("joueur") ? AcademyCommands::readPlayer : word.equals("dortoir") ? AcademyCommands::readDorm : AcademyCommands::readAll;
+    }
+
+    /** « joueur <pseudo> … », « dortoir <nom> … » ou « tous … ». */
+    private static LiteralArgumentBuilder<CommandSourceStack> withTarget(String word, com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> rest) {
+        return word.equals("tous") ? literal(word).then(rest) : literal(word).then((word.equals("joueur") ? player() : dormWord()).then(rest));
     }
 
     private static Component sent(String key, String what, Target t) throws CommandSyntaxException {
@@ -238,27 +249,34 @@ public final class AcademyCommands {
                     return tr("points.reset", Component.translatable(p.translationKey()));
                 }))));
         var set = literal("fixer");
-        for (boolean one : new boolean[]{true, false}) {
-            TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
+        for (String word : TARGETS) {
+            TargetReader reader = reader(word);
             var value = argument("points", LongArgumentType.longArg(-Points.MAX, Points.MAX)).suggests(examples("0", "100", "500", "1000")).executes(ctx -> run(ctx, c -> setPoints(c, reader, Period.TOTAL)));
             for (Period p : Period.values()) value.then(literal(p.command()).executes(ctx -> run(ctx, c -> setPoints(c, reader, p))));
-            set.then(literal(one ? "joueur" : "dortoir").then((one ? player() : dormWord()).then(value)));
+            set.then(withTarget(word, value));
         }
         return admin("points").then(addPoints("donner", 1)).then(addPoints("retirer", -1)).then(set).then(reset);
     }
 
+    private static final List<String> TARGETS = List.of("joueur", "dortoir", "tous");
+
     private static LiteralArgumentBuilder<CommandSourceStack> addPoints(String word, int sign) {
         var out = literal(word);
-        for (boolean one : new boolean[]{true, false}) {
-            TargetReader reader = one ? AcademyCommands::readPlayer : AcademyCommands::readDorm;
-            out.then(literal(one ? "joueur" : "dortoir").then((one ? player() : dormWord())
-                    .then(argument("points", LongArgumentType.longArg(1, Points.MAX)).suggests(examples("10", "50", "100", "500")).executes(ctx -> run(ctx, c -> {
-                        Target t = reader.read(c);
-                        long amount = LongArgumentType.getLong(c, "points");
-                        state().points.add(dormOf(t), t.player() == null ? Points.DORM_ITSELF : t.player(), sign * amount);
-                        AcademyStore.changed();
-                        return tr(sign > 0 ? "points.given" : "points.taken", Holograms.number(amount), t.name(), Teams.name(dormOf(t)));
-                    })))));
+        for (String target : TARGETS) {
+            TargetReader reader = reader(target);
+            out.then(withTarget(target, argument("points", LongArgumentType.longArg(1, Points.MAX)).suggests(examples("10", "50", "100", "500")).executes(ctx -> run(ctx, c -> {
+                Target t = reader.read(c);
+                long amount = LongArgumentType.getLong(c, "points");
+                String key = sign > 0 ? "points.given" : "points.taken";
+                if (t.everyone()) {                                  // chacun, au compte de son dortoir
+                    for (UUID p : t.players()) state().roster.dormOf(p).ifPresent(d -> state().points.add(d, p, sign * amount));
+                    AcademyStore.changed();
+                    return tr(key + "_all", Holograms.number(amount));
+                }
+                state().points.add(dormOf(t), t.player() == null ? Points.DORM_ITSELF : t.player(), sign * amount);
+                AcademyStore.changed();
+                return tr(key, Holograms.number(amount), t.name(), Teams.name(dormOf(t)));
+            }))));
         }
         return out;
     }
@@ -266,7 +284,8 @@ public final class AcademyCommands {
     private static Component setPoints(CommandContext<CommandSourceStack> c, TargetReader reader, Period period) throws CommandSyntaxException {
         Target t = reader.read(c);
         long value = LongArgumentType.getLong(c, "points");
-        if (t.player() == null) state().points.setDorm(period, t.dorm(), value);
+        if (t.everyone()) for (UUID p : t.players()) state().roster.dormOf(p).ifPresent(d -> state().points.setPlayer(period, d, p, value));
+        else if (t.player() == null) state().points.setDorm(period, t.dorm(), value);
         else state().points.setPlayer(period, dormOf(t), t.player(), value);
         AcademyStore.changed();
         return tr("points.set", t.name(), Holograms.number(value), Component.translatable(period.translationKey()));
@@ -362,6 +381,8 @@ public final class AcademyCommands {
         if (d == null) throw error("error.unknown_dorm");
         return new Target(null, d, Teams.name(d));
     }
+
+    private static Target readAll(CommandContext<CommandSourceStack> c) { return new Target(null, null, tr("everyone")); }
 
     static Component tr(String key, Object... args) { return Component.translatable("ygoacademy." + key, args); }
 

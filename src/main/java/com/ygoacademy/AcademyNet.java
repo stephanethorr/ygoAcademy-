@@ -186,7 +186,7 @@ public final class AcademyNet {
         o.addProperty("random_teams", t.randomTeams());
         o.addProperty("count", t.players().size());
         o.addProperty("min", t.minPlayers());
-        t.winner().ifPresent(w -> o.add("winner", entrant(s, t, w)));
+        if (t.finished()) o.add("winner", entrant(s, t, t.winner().orElseThrow()));   // pas avant la petite finale
         o.add("rules", withCardNames(t.rules()));
         JsonArray rewards = new JsonArray(), players = new JsonArray(), rounds = new JsonArray();
         for (Reward r : t.rewards()) {

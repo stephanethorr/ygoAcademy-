@@ -332,24 +332,27 @@ public final class TournamentEditor extends BaseScreen {
     private void initRewards() {
         int lx = x + PAD, lw = rewardsX() - 6 - lx, rx = rewardsX(), rw = x + w - PAD - rx;
         List<Choice> places = new ArrayList<>(), kinds = new ArrayList<>();
-        for (int p : new int[]{1, 2, 0}) places.add(new Choice(tr("reward.place." + p), Ui.GOLD, place == p, () -> { place = p; refresh(); }));
-        if (!season) row(lx, top, lw, places);
-        if (!season) row(lx, top + 18, lw, List.of(new Choice(tr("ui.to_player"), Ui.GOLD, !dorm, () -> { dorm = false; refresh(); }),
+        for (int p : Reward.PLACES) places.add(new Choice(tr("reward.place." + p), Ui.GOLD, place == p, () -> { place = p; refresh(); }));
+        if (!season) {
+            row(lx, top, lw, places.subList(0, 4));
+            row(lx, top + 18, lw, places.subList(4, places.size()));
+        }
+        if (!season) row(lx, top + 36, lw, List.of(new Choice(tr("ui.to_player"), Ui.GOLD, !dorm, () -> { dorm = false; refresh(); }),
                 new Choice(tr("ui.to_dorm"), Ui.GOLD, dorm, () -> { dorm = true; refresh(); })));
         for (Reward.Kind k : Reward.Kind.values())
             if (!season || k != Reward.Kind.POINTS) kinds.add(new Choice(tr("ui.kind." + k.name().toLowerCase(Locale.ROOT)), Ui.GOLD, kind == k, () -> { kind = k; pickerScroll = 0; refresh(); }));
-        row(lx, top + 36, lw, kinds);
+        row(lx, top + 54, lw, kinds);
         boolean listed = kind == Reward.Kind.CARD || kind == Reward.Kind.BOOSTER;
         Map<String, String> chosen = kind == Reward.Kind.CARD ? cards : boosters;
-        box(lx, top + 54, 66, tr("ui.amount"), amount, 12, s -> { amount = s; refresh(); });
+        box(lx, top + 72, 66, tr("ui.amount"), amount, 12, s -> { amount = s; refresh(); });
         boolean ok = amount.matches(listed ? "[1-9]\\d?" : "[1-9]\\d{0,11}") && (!listed || !chosen.isEmpty())
                 && rewards.size() + (listed ? chosen.size() : 1) <= Tournament.MAX_REWARDS;
-        button(lx + 69, top + 54, lw - 69, tr("ui.add"), 0xFF55DD77, false, ok, () -> {
+        button(lx + 69, top + 72, lw - 69, tr("ui.add"), 0xFF55DD77, false, ok, () -> {
             if (listed) chosen.forEach(this::addReward); else addReward("", "");
             chosen.clear();
             refresh();
         });
-        if (listed) picker(kind == Reward.Kind.CARD, lx, top + 73, lw, bottom(), chosen);
+        if (listed) picker(kind == Reward.Kind.CARD, lx, top + 91, lw, bottom(), chosen);
         scroll = Math.clamp(scroll, 0, Math.max(0, rewards.size() - visibleRewards()));
         for (int i = 0; i < Math.min(visibleRewards(), rewards.size()); i++) {
             JsonObject r = rewards.get(scroll + i);
