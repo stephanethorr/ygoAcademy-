@@ -47,7 +47,7 @@ final class Party {
         for (UUID id : players) {
             ServerPlayer p = server.getPlayerList().getPlayer(id);
             if (p == null) continue;
-            int color = AcademyStore.state().roster.dormOf(id).map(Dorm::rgb).orElse(0xFFC83D);
+            int color = AcademyStore.state().roster.dormOf(id).map(Dorm::rgb).orElse(0xF2C14E);
             ItemStack rocket = new ItemStack(Items.FIREWORK_ROCKET);
             rocket.set(DataComponents.FIREWORKS, new Fireworks(1, List.of(
                     new FireworkExplosion(FireworkExplosion.Shape.LARGE_BALL, IntList.of(color & 0xFFFFFF), IntList.of(0xFFFFFF), true, true))));

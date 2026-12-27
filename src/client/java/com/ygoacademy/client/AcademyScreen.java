@@ -171,7 +171,7 @@ public final class AcademyScreen extends BaseScreen {
             } else {
                 JsonObject p = (JsonObject) t;
                 String name = p.get("name").getAsString();
-                int color = p.has("dorm") ? Ui.color(Dorm.valueOf(p.get("dorm").getAsString())) : 0xFF8890A8;
+                int color = p.has("dorm") ? Ui.color(Dorm.valueOf(p.get("dorm").getAsString())) : Ui.GOLD;
                 button(x + PAD, ry, leftW(), Component.literal(name), color, name.equals(targetPlayer), true, () -> { targetPlayer = name; targetDorm = null; targetAll = false; refresh(); });
             }
         }
@@ -194,18 +194,18 @@ public final class AcademyScreen extends BaseScreen {
         String target = targetPlayer != null ? "joueur " + targetPlayer + " " : targetDorm != null ? "dortoir " + targetDorm.command() + " " : everyone ? "tous " : "";
         switch (kind) {
             case POINTS -> {
-                button(bx, by, bw, tr("ui.give"), 0xFF55DD77, false, ok, () -> command("points donner " + target + amount));
-                button(bx + bw + 3, by, bw, tr("ui.take"), 0xFFFF6666, false, ok, () -> command("points retirer " + target + amount));
+                button(bx, by, bw, tr("ui.give"), Ui.GO, false, ok, () -> command("points donner " + target + amount));
+                button(bx + bw + 3, by, bw, tr("ui.take"), Ui.STOP, false, ok, () -> command("points retirer " + target + amount));
                 button(bx + 2 * (bw + 3), by, bw, tr("ui.set"), Ui.GOLD, false, ok || amount.equals("0") && !target.isEmpty(), () -> command("points fixer " + target + amount));
             }
             case MONEY -> {
-                button(bx, by, bw, tr("ui.give"), 0xFF55DD77, false, ok, () -> command("argent donner " + target + amount));
-                button(bx + bw + 3, by, bw, tr("ui.take"), 0xFFFF6666, false, ok, () -> command("argent retirer " + target + amount));
+                button(bx, by, bw, tr("ui.give"), Ui.GO, false, ok, () -> command("argent donner " + target + amount));
+                button(bx + bw + 3, by, bw, tr("ui.take"), Ui.STOP, false, ok, () -> command("argent retirer " + target + amount));
             }
             case CARD, BOOSTER -> {
                 boolean card = kind == Kind.CARD;
                 Map<String, String> chosen = card ? cards : boosters;
-                button(bx, by, rw - 74, tr("ui.give_n", chosen.size()), 0xFF55DD77, false, ok && !chosen.isEmpty(), () -> {
+                button(bx, by, rw - 74, tr("ui.give_n", chosen.size()), Ui.GO, false, ok && !chosen.isEmpty(), () -> {
                     for (String ref : chosen.keySet()) command((card ? "carte" : "booster") + " donner " + target + amount + " " + ref);
                     chosen.clear();
                     refresh();
@@ -224,9 +224,9 @@ public final class AcademyScreen extends BaseScreen {
                     () -> command("team " + d.team() + " " + targetPlayer));
             arrivals.add(new Choice(dormName(d), Ui.color(d), view.getAsJsonArray("places").contains(new com.google.gson.JsonPrimitive(d.name())), () -> command("dortoir set " + d.command())));
         }
-        arrivals.add(new Choice(tr("ui.tab.tournament"), 0xFF7FB8FF, view.get("arena").getAsBoolean(), () -> command("tournoi set")));
+        arrivals.add(new Choice(tr("ui.tab.tournament"), Ui.GOLD, view.get("arena").getAsBoolean(), () -> command("tournoi set")));
         row(rx, top + 54, rw, arrivals);
-        button(rx + 3 * (quarter + 3), top + 14, quarter, tr("ui.remove"), 0xFF8890A8, false, targetPlayer != null, () -> command("team retirer " + targetPlayer));
+        button(rx + 3 * (quarter + 3), top + 14, quarter, tr("ui.remove"), Ui.GOLD, false, targetPlayer != null, () -> command("team retirer " + targetPlayer));
         confirmButton(rx, top + 94, half, "ui.distribute", "team repartir confirmer");
         confirmButton(rx + half + 3, top + 94, half, "ui.reset", "team reinitialiser confirmer");
     }
@@ -242,7 +242,7 @@ public final class AcademyScreen extends BaseScreen {
         for (int i = 0; i < Math.min(visible, list.size()); i++) {
             int id = list.get(scroll + i).getAsJsonObject().get("id").getAsInt(), ry = listTop + i * (BTN + 3);
             button(x + w - PAD - 163, ry, 80, tr("ui.move_here"), Ui.GOLD, false, true, () -> command("hologramme deplacer " + id));
-            button(x + w - PAD - 80, ry, 80, tr("ui.delete"), 0xFFFF6666, false, true, () -> command("hologramme supprimer " + id));
+            button(x + w - PAD - 80, ry, 80, tr("ui.delete"), Ui.STOP, false, true, () -> command("hologramme supprimer " + id));
         }
     }
 
@@ -336,8 +336,10 @@ public final class AcademyScreen extends BaseScreen {
             Dorm dorm = Dorm.valueOf(d.get("dorm").getAsString());
             int color = Ui.color(dorm), cx = x + PAD + c * (colW + 4);
             Ui.slot(g, cx, gy, colW, bottom() - gy);
-            g.fillGradient(cx + 1, gy + 1, cx + colW - 1, gy + 30, Ui.shade(color, 55), Ui.shade(color, 22));
-            g.fill(cx + 1, gy + 30, cx + colW - 1, gy + 31, color);
+            g.fill(cx + 1, gy + 1, cx + colW - 1, gy + 30, Ui.shade(color, 45));
+            g.fill(cx + 1, gy + 1, cx + colW - 1, gy + 3, Ui.shade(color, 75));
+            g.fill(cx + 1, gy + 28, cx + colW - 1, gy + 30, Ui.shade(color, 28));
+            g.fill(cx + 1, gy + 30, cx + colW - 1, gy + 31, Ui.GOLD_DARK);
             Ui.crest(g, font, cx + 6, gy + 9, color, d.get("rank").getAsString());
             g.text(font, dormName(dorm), cx + 22, gy + 6, Ui.TEXT, true);
             g.text(font, Ui.cut(font, tr("ui.points", number(d.get("points").getAsLong())).getString(), colW - 26), cx + 22, gy + 18, Ui.GOLD, true);

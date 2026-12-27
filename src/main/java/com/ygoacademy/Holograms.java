@@ -30,7 +30,7 @@ public final class Holograms {
             super(EntityTypes.TEXT_DISPLAY, level);
             setBillboardConstraints(BillboardConstraints.VERTICAL);
             setBrightnessOverride(Brightness.FULL_BRIGHT);
-            setBackgroundColor(0xB0101424);
+            setBackgroundColor(0xB01C1512);
             setLineWidth(400);
             setViewRange(1.5f);
         }
@@ -78,7 +78,7 @@ public final class Holograms {
     /** Les derniers vainqueurs de tournois. */
     static MutableComponent champions() {
         var list = AcademyStore.state().champions;
-        MutableComponent all = Component.empty().append(Component.translatable("ygoacademy.champions.title").withStyle(s -> s.withColor(0xFFC83D).withBold(true)));
+        MutableComponent all = Component.empty().append(Component.translatable("ygoacademy.champions.title").withStyle(s -> s.withColor(0xF2C14E).withBold(true)));
         if (list.isEmpty()) all.append("\n\n").append(Component.translatable("ygoacademy.champions.none"));
         for (int i = list.size() - 1; i >= Math.max(0, list.size() - 10); i--) {
             var c = list.get(i);
@@ -94,7 +94,7 @@ public final class Holograms {
         AcademyState state = AcademyStore.state();
         int top = AcademyConfig.get().hologramme_joueurs_par_dortoir;
         MutableComponent out = Component.translatable("ygoacademy.ranking.title", Component.translatable(period.translationKey()))
-                .withStyle(s -> s.withColor(0xFFC83D).withBold(true));
+                .withStyle(s -> s.withColor(0xF2C14E).withBold(true));
         MutableComponent all = Component.empty().append(out);
         for (Points.DormLine dorm : state.points.ranking(period, state.roster)) {
             all.append("\n\n").append(Component.translatable("ygoacademy.ranking.dorm", dorm.rank(),
@@ -103,7 +103,7 @@ public final class Holograms {
             for (Points.PlayerLine p : players.subList(0, Math.min(top, players.size())))
                 all.append("\n").append(Component.translatable("ygoacademy.ranking.player", p.rank(), state.roster.name(p.player()), number(p.points())));
             if (players.size() > top)
-                all.append("\n").append(Component.translatable("ygoacademy.ranking.more", players.size() - top).withStyle(s -> s.withColor(0xA0A8B8)));
+                all.append("\n").append(Component.translatable("ygoacademy.ranking.more", players.size() - top).withStyle(s -> s.withColor(0xC9B189)));
         }
         return all;
     }

@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
+import com.ygocraft.mod.client.api.Theme;
 import com.ygocraft.mod.client.api.YgoClientApi;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -59,7 +60,7 @@ public final class DeckScreen extends BaseScreen {
         side = Math.clamp(w * 36 / 100, 112, 190);
         mid = x + PAD + list + 4;
         midW = x + w - PAD - side - 4 - mid;
-        button(x + PAD, y + 5, 50, tr("ui.back"), Ui.GOLD, false, true, this::onClose);
+        button(x + PAD, y + 4, 50, tr("ui.back"), Ui.GOLD, false, true, this::onClose);
         if (decks == null) request("decks", "");
         if (decks == null || decks.isEmpty()) return;
         if (chosen < 0 || chosen >= decks.size()) {                // à l'ouverture : le deck actif
@@ -69,7 +70,7 @@ public final class DeckScreen extends BaseScreen {
         JsonObject picked = deck(chosen);
         boolean usable = !picked.get("active").getAsBoolean() && picked.getAsJsonArray("problems").isEmpty();
         String id = picked.get("id").getAsString();
-        button(x + PAD, bottom() - BTN, list, tr("ui.deck_use"), Ui.GOLD, false, usable, () -> { command("tournoi deck " + id); request("decks", ""); });
+        button(x + PAD, bottom() - BTN, list, tr("ui.deck_use"), Ui.GO, false, usable, () -> { command("tournoi deck " + id); request("decks", ""); });
         int visible = (bottom() - BTN - 3 - ct) / (BTN + 2);
         listScroll = Math.clamp(listScroll, 0, Math.max(0, decks.size() - visible));
         for (int i = 0; i < Math.min(visible, decks.size()); i++) {
@@ -77,7 +78,7 @@ public final class DeckScreen extends BaseScreen {
             JsonObject d = deck(at);
             boolean ok = d.getAsJsonArray("problems").isEmpty();
             String mark = (ok ? "✔ " : "✕ ") + (d.get("active").getAsBoolean() ? "★ " : "");
-            button(x + PAD, ct + i * (BTN + 2), list, Component.literal(mark + d.get("name").getAsString()), ok ? 0xFF55DD77 : 0xFFFF6666,
+            button(x + PAD, ct + i * (BTN + 2), list, Component.literal(mark + d.get("name").getAsString()), ok ? Theme.GREEN : Theme.RED,
                     at == chosen, true, () -> { chosen = at; deckScroll = 0; refresh(); });
         }
     }
@@ -120,7 +121,7 @@ public final class DeckScreen extends BaseScreen {
         g.enableScissor(px + 1, ct + 1, px + pw - 1, ct + ph - 1);
         int cy = ct + 5 - deckScroll;
         for (FormattedCharSequence line : font.split(tr(problems.isEmpty() ? "ui.deck_ok" : "ui.deck_refused"), pw - 10)) {
-            g.text(font, line, px + 5, cy, problems.isEmpty() ? 0xFF55DD77 : 0xFFFF6666, false);
+            g.text(font, line, px + 5, cy, problems.isEmpty() ? Theme.GREEN : Theme.RED, false);
             cy += LINE;
         }
         boolean active = d.get("active").getAsBoolean();

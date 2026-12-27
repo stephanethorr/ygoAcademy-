@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.ygoacademy.RuleText;
 import com.ygoacademy.logic.Dorm;
 import com.ygoacademy.logic.Reward;
+import com.ygocraft.mod.client.api.Theme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -56,27 +57,27 @@ final class TournamentView {
                 row.add(new BaseScreen.Choice(tr(page ? "ui.tree" : "ui.infos"), Ui.GOLD, showTree() == page, () -> { tree = page; s.refresh(); }));
             else {
                 boolean in = t.get("registered").getAsBoolean();
-                row.add(new BaseScreen.Choice(tr(in ? "ui.unregister" : "ui.register"), in ? 0xFFFF6666 : 0xFF55DD77, false,
+                row.add(new BaseScreen.Choice(tr(in ? "ui.unregister" : "ui.register"), in ? Ui.STOP : Ui.GO, false,
                         () -> s.command(in ? "tournoi desinscription" : "tournoi inscription")));
             }
             if (t.get("playing").getAsBoolean()) row.add(s.confirm("ui.give_up", true, () -> s.command("tournoi abandonner")));
         }
         if (admin()) {
-            if (t != null && !started()) row.add(new BaseScreen.Choice(tr("ui.launch"), 0xFF55DD77, false, t.get("count").getAsInt() >= t.get("min").getAsInt(), () -> s.command("tournoi lancer")));
+            if (t != null && !started()) row.add(new BaseScreen.Choice(tr("ui.launch"), Ui.GO, false, t.get("count").getAsInt() >= t.get("min").getAsInt(), () -> s.command("tournoi lancer")));
             if (!over && showTree()) {
-                row.add(new BaseScreen.Choice(tr("ui.win"), 0xFF55DD77, false, selected != null, () -> s.command("tournoi gagnant " + selected)));
-                row.add(new BaseScreen.Choice(tr("ui.forfeit"), 0xFFFF6666, false, selected != null, () -> s.command("tournoi forfait " + selected)));
+                row.add(new BaseScreen.Choice(tr("ui.win"), Ui.GO, false, selected != null, () -> s.command("tournoi gagnant " + selected)));
+                row.add(new BaseScreen.Choice(tr("ui.forfeit"), Ui.STOP, false, selected != null, () -> s.command("tournoi forfait " + selected)));
             }
             if (!over) row.add(s.confirm("ui.cancel_tournament", true, () -> s.command("tournoi annuler confirmer")));
             if (over) row.add(new BaseScreen.Choice(tr("ui.create_tournament"), Ui.GOLD, false, s::openEditor));
         }
         if (over || !started()) row.add(new BaseScreen.Choice(tr("ui.scheduled", schedules().size()), Ui.GOLD, false, () -> { planning = true; textScroll = 0; s.refresh(); }));
         boolean away = s.view().get("away").getAsBoolean(), arena = s.view().get("arena").getAsBoolean();
-        if (away) s.button(left(), s.y + 4, 62, tr("ui.go_back"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi retour"); s.onClose(); });
-        else if (arena && !over && t.get("registered").getAsBoolean()) s.button(left(), s.y + 4, 62, tr("ui.go_arena"), 0xFF7FB8FF, false, true, () -> { s.command("tournoi aller"); s.onClose(); });
-        if (admin() && arena && !over) s.button(left() + width() - 62, s.y + 4, 62, tr("ui.gather"), 0xFF7FB8FF, false, true, () -> s.command("tournoi rassembler"));
+        if (away) s.button(left(), s.y + 4, 62, tr("ui.go_back"), Ui.GOLD, false, true, () -> { s.command("tournoi retour"); s.onClose(); });
+        else if (arena && !over && t.get("registered").getAsBoolean()) s.button(left(), s.y + 4, 62, tr("ui.go_arena"), Ui.GOLD, false, true, () -> { s.command("tournoi aller"); s.onClose(); });
+        if (admin() && arena && !over) s.button(left() + width() - 62, s.y + 4, 62, tr("ui.gather"), Ui.GOLD, false, true, () -> s.command("tournoi rassembler"));
         if (!row.isEmpty()) s.row(left(), s.top, width(), row);
-        if (!over && !showTree()) s.button(playersX(), s.bottom() - BTN, left() + width() - playersX(), tr("ui.my_decks"), 0xFF7FB8FF, false, true,
+        if (!over && !showTree()) s.button(playersX(), s.bottom() - BTN, left() + width() - playersX(), tr("ui.my_decks"), Ui.GOLD, false, true,
                 s::openDecks);
     }
 
@@ -85,15 +86,15 @@ final class TournamentView {
     private void initSchedules() {
         List<BaseScreen.Choice> top = new ArrayList<>();
         top.add(new BaseScreen.Choice(tr("ui.back"), Ui.GOLD, false, () -> { planning = false; textScroll = 0; s.refresh(); }));
-        if (admin()) top.add(new BaseScreen.Choice(tr("ui.create_tournament"), 0xFF55DD77, false, s::openEditor));
+        if (admin()) top.add(new BaseScreen.Choice(tr("ui.create_tournament"), Ui.GO, false, s::openEditor));
         s.row(left(), s.top, width(), top);
         JsonArray list = schedules();
         textScroll = Math.clamp(textScroll, 0, Math.max(0, list.size() - visibleSchedules()));
         for (int i = 0; admin() && i < Math.min(visibleSchedules(), list.size()); i++) {
             JsonObject p = list.get(textScroll + i).getAsJsonObject();
             int id = p.get("id").getAsInt(), y = contentTop() + i * ROW + 3;
-            s.button(left() + width() - 86, y, 62, tr("ui.edit"), 0xFF7FB8FF, false, true, () -> s.openEditor(p));
-            s.button(left() + width() - 21, y, 18, Component.literal("✕"), 0xFFFF6666, false, true, () -> s.command("tournoi programme supprimer " + id));
+            s.button(left() + width() - 86, y, 62, tr("ui.edit"), Ui.GOLD, false, true, () -> s.openEditor(p));
+            s.button(left() + width() - 21, y, 18, Component.literal("✕"), Ui.STOP, false, true, () -> s.command("tournoi programme supprimer " + id));
         }
     }
 
@@ -198,7 +199,7 @@ final class TournamentView {
         int visible = (hgt - 6) / LINE;
         textScroll = Math.clamp(textScroll, 0, Math.max(0, lines.size() - visible));
         for (int i = 0; i < Math.min(visible, lines.size()); i++) g.text(font, lines.get(textScroll + i), left() + 5, ct + 5 + i * LINE, Ui.TEXT, false);
-        scrollBar(g, left() + lw - 3, ct, hgt, textScroll, visible, lines.size());
+        Theme.scrollbar(g, left() + lw - 4, ct + 1, hgt - 2, textScroll, visible, lines.size());
         JsonArray players = t.getAsJsonArray("players");
         int rows = (ph - 6) / LINE;
         playerScroll = Math.clamp(playerScroll, 0, Math.max(0, players.size() - rows));
@@ -209,14 +210,7 @@ final class TournamentView {
             if (p.has("free")) label = (p.get("invites_me").getAsBoolean() ? "✔ " : p.get("invited").getAsBoolean() ? "… " : "+ ") + label;
             g.text(font, Ui.cut(font, label, rw - 12), rx + 5, ct + 5 + i * LINE, color(p), false);
         }
-        scrollBar(g, rx + rw - 3, ct, ph, playerScroll, rows, players.size());
-    }
-
-    private static void scrollBar(GuiGraphicsExtractor g, int bx, int by, int hgt, int at, int visible, int total) {
-        if (total <= visible) return;
-        int size = Math.max(8, hgt * visible / total);
-        int pos = (hgt - size) * at / (total - visible);
-        g.fill(bx, by + pos, bx + 2, by + pos + size, Ui.GOLD_DARK);
+        Theme.scrollbar(g, rx + rw - 4, ct + 1, ph - 2, playerScroll, rows, players.size());
     }
 
     private static List<Component> describe(JsonObject t) {
@@ -280,6 +274,8 @@ final class TournamentView {
 
     // ------------------------------------------------------------------ arbre
 
+    private static final int SEAM = 0xFF6B4E22;
+
     private int matchX(int round) { return left() + 4 + round * (col() + GAP) - (int) panX; }
     private int matchY(int round, int i) { return contentTop() + 4 + (int) ((i + 0.5) * (PITCH << round)) - PITCH / 2 - (int) panY; }
 
@@ -309,11 +305,11 @@ final class TournamentView {
                 }
                 JsonObject m = round.get(i).getAsJsonObject();
                 boolean now = m.has("a") && m.has("b") && !m.has("won");
-                g.fill(mx, my, mx + col(), my + BOX, Ui.NIGHT);
+                g.fill(mx, my, mx + col(), my + BOX, Theme.INK);
                 line(g, font, m, "a", mx, my + 1, r);
                 line(g, font, m, "b", mx, my + 13, r);
-                g.fill(mx, mid, mx + col(), mid + 1, Ui.SLOT_LINE);
-                g.outline(mx, my, col(), BOX, now ? Ui.GOLD : Ui.SLOT_LINE);
+                g.fill(mx, mid, mx + col(), mid + 1, SEAM);
+                g.outline(mx, my, col(), BOX, now ? Ui.GOLD : SEAM);
             }
         }
         g.disableScissor();
@@ -321,17 +317,17 @@ final class TournamentView {
 
     private void line(GuiGraphicsExtractor g, Font font, JsonObject m, String side, int lx, int ly, int round) {
         if (!m.has(side)) {
-            g.text(font, tr(round == 0 ? "ui.bye" : "ui.waiting"), lx + 5, ly + 2, 0xFF5A648A, false);
+            g.text(font, tr(round == 0 ? "ui.bye" : "ui.waiting"), lx + 5, ly + 2, Ui.FADED, false);
             return;
         }
         JsonObject p = m.getAsJsonObject(side);
         String name = p.get("name").getAsString(), label = p.get("label").getAsString(), won = m.has("won") ? m.get("won").getAsString() : null;
         boolean lost = won != null && !won.equals(side);
         int color = color(p);
-        if (name.equals(selected)) g.fill(lx + 1, ly, lx + col() - 1, ly + 11, 0xFF3A4678);
+        if (name.equals(selected)) g.fill(lx + 1, ly, lx + col() - 1, ly + 11, Ui.GO);
         g.fill(lx + 1, ly, lx + 3, ly + 11, lost ? Ui.shade(color, 40) : color);
         String score = side.equals(won) ? "✔" : data().getAsJsonObject("rules").get("best_of").getAsInt() == 3 && m.has("b") ? m.get("wins_" + side).getAsString() : "";
-        g.text(font, Ui.cut(font, label, col() - 14 - font.width(score)), lx + 6, ly + 2, lost ? 0xFF6A7290 : Ui.TEXT, false);
+        g.text(font, Ui.cut(font, label, col() - 14 - font.width(score)), lx + 6, ly + 2, lost ? Ui.FADED : Ui.TEXT, false);
         g.text(font, score, lx + col() - 4 - font.width(score), ly + 2, Ui.GOLD, false);
     }
 }

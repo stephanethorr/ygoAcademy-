@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.ygoacademy.AcademyNet;
 import com.ygoacademy.logic.Dorm;
+import com.ygocraft.mod.client.api.Theme;
 import com.ygocraft.mod.client.api.YgoClientApi;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -158,7 +159,7 @@ abstract class BaseScreen extends Screen {
     /** Choix à deux clics pour ce qui ne s'annule pas. */
     Choice confirm(String key, boolean active, Runnable action) {
         boolean sure = key.equals(confirming);
-        return new Choice(tr(sure ? "ui.sure" : key), sure ? 0xFFFF5555 : Ui.GOLD, sure, active, () -> {
+        return new Choice(tr(sure ? "ui.sure" : key), sure ? Ui.STOP : Ui.GOLD, sure, active, () -> {
             confirming = sure ? null : key;
             if (sure) action.run();
             refresh();
@@ -214,7 +215,7 @@ abstract class BaseScreen extends Screen {
             boolean on = chosen.containsKey(e.getKey());
             int limit = on && limits != null ? limits.get(e.getKey()) : -1;
             String mark = !on ? "" : limit < 0 ? "✔ " : limit == 0 ? "✕ " : limit + " max · ";
-            int color = limit == 0 ? 0xFFFF5555 : limit == 1 ? 0xFFFF9A3D : limit == 2 ? 0xFFE8D040 : cards ? 0xFFB98A5A : 0xFF9A7BD8;
+            int color = limit == 0 ? Ui.STOP : limit == 1 ? 0xFFFF9A3D : limit == 2 ? 0xFFE8D040 : Ui.GOLD;
             Ui.Btn line = button(px, listTop + i * (BTN + 2), pw, Component.literal(mark + e.getValue()), color, on, true, () -> {
                 if (limits != null && !on) limits.put(e.getKey(), 0);
                 if (limit == 0 || limit == 1) limits.put(e.getKey(), limit + 1);
@@ -234,6 +235,7 @@ abstract class BaseScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(g, mouseX, mouseY, partialTick);
+        children().forEach(c -> { if (c instanceof EditBox b) Theme.field(g, b); });
         cardButtons.forEach((button, id) -> { if (button.isHovered()) hoveredCard = id; });
         long card = hoveredCard;
         hoveredCard = 0;
@@ -257,10 +259,8 @@ abstract class BaseScreen extends Screen {
 
     void drawFrame(GuiGraphicsExtractor g, Component title) {
         Ui.panel(g, x, y, w, h);
-        g.centeredText(font, title, x + w / 2, y + 9, Ui.GOLD);
-        int tw = font.width(title) / 2 + 8;
-        g.fill(x + PAD, y + 13, x + w / 2 - tw, y + 14, Ui.GOLD_DARK);
-        g.fill(x + w / 2 + tw, y + 13, x + w - PAD, y + 14, Ui.GOLD_DARK);
+        Theme.sprite(g, "header", x + 4, y + 3, w - 8, 18);
+        g.centeredText(font, title, x + w / 2, y + 8, Ui.GOLD);
     }
 
     /** Dernière réponse du serveur, sinon ce texte. */

@@ -25,7 +25,7 @@ import java.util.TreeSet;
 public final class TournamentEditor extends BaseScreen {
     public enum Page { GENERAL, CARDS, MONSTERS, BANNED, REWARDS, WHEN }
 
-    private static final int BANNED = 0xFFFF5555, ALLOWED = 0xFF4FA06A, REWARD_ROW = 25;
+    private static final int BANNED = Ui.STOP, ALLOWED = 0xFF4FA06A, REWARD_ROW = 25;
 
     private final AcademyScreen parent;
     private Page page = Page.GENERAL;
@@ -247,7 +247,7 @@ public final class TournamentEditor extends BaseScreen {
             case WHEN -> initWhen();
         }
         button(x + PAD, y + 4, 52, tr("ui.back"), Ui.GOLD, false, true, this::back);
-        button(x + w - PAD - 68, y + 4, 68, tr(editing != null || season ? "ui.save" : repeat != null ? "ui.schedule" : "ui.create"), 0xFF55DD77, false, season || !name.isBlank() && valid() && whenValid(), this::create);
+        button(x + w - PAD - 68, y + 4, 68, tr(editing != null || season ? "ui.save" : repeat != null ? "ui.schedule" : "ui.create"), Ui.GO, false, season || !name.isBlank() && valid() && whenValid(), this::create);
     }
 
     private int half() { return (w - 2 * PAD - 8) / 2; }
@@ -282,8 +282,8 @@ public final class TournamentEditor extends BaseScreen {
         for (int i = 0; i < Math.min(visible, names.size()); i++) {
             String n = names.get(scroll + i);
             int ry = top + 75 + i * (BTN + 2);
-            button(rx, ry, half - 21, Component.literal(n), 0xFF8890A8, false, true, () -> load(presets.getAsJsonObject(n)));
-            button(rx + half - 18, ry, 18, Component.literal("✕"), 0xFFFF6666, false, true, () -> command("tournoi regles supprimer " + n));
+            button(rx, ry, half - 21, Component.literal(n), Ui.GOLD, false, true, () -> load(presets.getAsJsonObject(n)));
+            button(rx + half - 18, ry, 18, Component.literal("✕"), Ui.STOP, false, true, () -> command("tournoi regles supprimer " + n));
         }
     }
 
@@ -347,7 +347,7 @@ public final class TournamentEditor extends BaseScreen {
         box(lx, top + 72, 66, tr("ui.amount"), amount, 12, s -> { amount = s; refresh(); });
         boolean ok = amount.matches(listed ? "[1-9]\\d?" : "[1-9]\\d{0,11}") && (!listed || !chosen.isEmpty())
                 && rewards.size() + (listed ? chosen.size() : 1) <= Tournament.MAX_REWARDS;
-        button(lx + 69, top + 72, lw - 69, tr("ui.add"), 0xFF55DD77, false, ok, () -> {
+        button(lx + 69, top + 72, lw - 69, tr("ui.add"), Ui.GO, false, ok, () -> {
             if (listed) chosen.forEach(this::addReward); else addReward("", "");
             chosen.clear();
             refresh();
@@ -356,7 +356,7 @@ public final class TournamentEditor extends BaseScreen {
         scroll = Math.clamp(scroll, 0, Math.max(0, rewards.size() - visibleRewards()));
         for (int i = 0; i < Math.min(visibleRewards(), rewards.size()); i++) {
             JsonObject r = rewards.get(scroll + i);
-            button(rx + rw - 18, top + 12 + i * REWARD_ROW + 3, 16, Component.literal("✕"), 0xFFFF6666, false, true, () -> { rewards.remove(r); refresh(); });
+            button(rx + rw - 18, top + 12 + i * REWARD_ROW + 3, 16, Component.literal("✕"), Ui.STOP, false, true, () -> { rewards.remove(r); refresh(); });
         }
     }
 
@@ -372,8 +372,7 @@ public final class TournamentEditor extends BaseScreen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        Ui.panel(g, x, y, w, h);
-        g.centeredText(font, title, x + w / 2, y + 9, Ui.GOLD);
+        drawFrame(g, title);
         int lx = x + PAD;
         switch (page) {
             case GENERAL -> {
